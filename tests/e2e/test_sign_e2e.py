@@ -284,6 +284,25 @@ def test_password_env_source_and_json_never_leak_the_passphrase(run_cli, pdf_fix
     assert TEST_PASSPHRASE not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("environment", [{}, {"PENYAKU_TEST_PW": ""}], ids=["unset", "empty"])
+def test_password_env_unset_or_empty_is_a_signing_failure_without_leak(run_cli, pdf_fixtures, certificate_fixtures, tmp_path, environment):
+    output = tmp_path / "env-missing.pdf"
+    arguments = [
+        "sign", pdf_fixtures / "three-pages-a4.pdf", "--pkcs12", certificate_fixtures / "test-signer-a.p12",
+        "--password-env", "PENYAKU_TEST_PW", "-o", output,
+    ]
+    result = run_cli(*arguments, "--json", env=environment | {"PENYAKU_UNRELATED_SECRET": TEST_PASSPHRASE})
+    assert result.exit_code == 5
+    document = json.loads(result.stdout)
+    assert document["error"]["code"] == "PASSPHRASE_MISSING"
+    assert document["error"]["category"] == "signing"
+    assert "PENYAKU_TEST_PW is not set or empty" in document["error"]["message"]
+    assert TEST_PASSPHRASE not in result.stdout + result.stderr
+    assert not output.exists()
+    human = run_cli(*arguments, env=environment)
+    assert human.exit_code == 5 and human.stdout == ""
+    assert "PENYAKU_TEST_PW" in human.stderr and TEST_PASSPHRASE not in human.stderr
+
 def test_password_file_from_stdin_dash(run_cli, pdf_fixtures, certificate_fixtures, tmp_path):
     output = tmp_path / "stdin.pdf"
     result = run_cli("sign", pdf_fixtures / "three-pages-a4.pdf", "--pkcs12", certificate_fixtures / "test-signer-a.p12", "--password-file", "-", "-o", output, stdin=TEST_PASSPHRASE + "\n")

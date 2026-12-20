@@ -1,6 +1,6 @@
 # ADR 0005：依赖许可审计
 
-- 状态：已采纳，附一项待 owner 拍板的例外（2026-12-20）
+- 状态：已采纳，附一项例外待 owner 确认（2026-12-20）
 - 守护：`tests/test_dependency_licenses.py`（读 `uv.lock` + 安装 metadata，非宽松许可即失败）
 
 ## 规则
@@ -60,5 +60,5 @@ pytest (MIT)、iniconfig (MIT)、pluggy (MIT)、packaging (Apache-2.0 OR BSD-2-C
 
 - 25 个运行时包中 24 个宽松许可；开发期 12 个全部宽松；随包字体 6 个全部 OFL-1.1。
 - **唯一例外 `certifi`（MPL-2.0）**：它是 `pyhanko-certvalidator`（PyHanko 0.38 的硬依赖）的强制传递依赖，并且在 import 时被加载，去掉后 PyHanko 无法导入（已实测：屏蔽 `certifi` 后 `import pyhanko.sign.signers.pdf_signer` 失败）。它是未修改的 Mozilla 根证书包 + `where()`，文件级弱 copyleft，不传染本项目代码；Penyaku 不做证书链校验，不执行其代码路径。
-- **owner 决定（2026-12-20）**：保留 PyHanko，certifi 作为唯一非宽松许可项明确登记——`THIRD_PARTY_LICENSES.md` 收录 MPL-2.0 全文与版权声明，README 依赖许可表标注；`tests/test_dependency_licenses.py` 把它登记为唯一允许的例外。若不接受，只能更换整个签名库（需重新 spike）或维护去掉 certifi 的 `pyhanko-certvalidator` 分支。
+- **本交付的处理（2026-12-20，待 owner 确认）**：选择保留 PyHanko，把 certifi（MPL-2.0，`pyhanko-certvalidator` 硬依赖、未修改）作为唯一非宽松许可项登记——`THIRD_PARTY_LICENSES.md` 收录 MPL-2.0 全文与版权声明，README 依赖许可表标注，交付报告向 owner 明确标注该例外；`tests/test_dependency_licenses.py` 把它登记为唯一允许的例外。若 owner 不接受，只能更换整个签名库（需重新 spike）或维护去掉 certifi 的 `pyhanko-certvalidator` 分支。
 - 另外，`convert` 调用的外部程序 LibreOffice 本身是 MPL-2.0、测试期调用的 poppler 是 GPL：二者都只在用户/测试机器上以独立进程运行，不分发、不链接。

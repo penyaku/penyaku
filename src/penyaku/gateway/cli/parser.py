@@ -54,7 +54,8 @@ coordinate system (the same for every tool in this product):
 
 passphrase sources (the passphrase never appears on the command line):
   --password-file PATH  read it from a file ("-" reads stdin); one trailing newline is removed
-  --password-env VAR    read it from the environment variable VAR
+  --password-env VAR    read it from the environment variable VAR (unset or empty fails with
+                        PASSPHRASE_MISSING)
   neither                prompt on the terminal if the key needs a passphrase and stdin is a
                         TTY; otherwise fail with PASSPHRASE_MISSING
 
@@ -198,7 +199,11 @@ def _add_sign_options(sign: argparse.ArgumentParser) -> None:
     credentials.add_argument("--key", metavar="PATH", help="PEM private key, encrypted or not")
     passphrase = sign.add_argument_group("passphrase", "where the private key's passphrase comes from (mutually exclusive)")
     passphrase.add_argument("--password-file", metavar="PATH", help='read the passphrase from a file ("-" = stdin)')
-    passphrase.add_argument("--password-env", metavar="VAR", help="read the passphrase from environment variable VAR")
+    passphrase.add_argument(
+        "--password-env",
+        metavar="VAR",
+        help="read the passphrase from environment variable VAR (unset or empty: PASSPHRASE_MISSING)",
+    )
     sign.add_argument("--name", metavar="NAME", help="signer name written into the signature dictionary")
     sign.add_argument("--location", metavar="LOCATION", help="signing location")
     sign.add_argument("--reason", metavar="REASON", help="signing reason")

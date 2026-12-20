@@ -36,12 +36,12 @@
 | typing-extensions | 4.16.0 | PSF-2.0 | aiohttp, aiosignal | 是 |
 | **certifi** | 2026.11.20 | **MPL-2.0** | pyhanko-certvalidator（硬依赖） | **否（copyleft，见例外）** |
 
-### 已知例外：certifi（MPL-2.0）——owner 已拍板保留
+### 已知例外：certifi（MPL-2.0）——本交付保留 PyHanko，待 owner 确认
 
 - **用途**：`certifi` 是 `pyhanko-certvalidator`（PyHanko 0.38 的硬依赖）的强制传递依赖，内容是 Mozilla 根证书包 `cacert.pem` 加一个 `where()` 函数；`pyhanko_certvalidator/fetchers/aiohttp_fetchers/util.py` 在 import 时就 `import certifi`，而签署路径会间接 import 该模块，去掉后 PyHanko 无法导入（已实测）。
 - **未修改说明**：本项目通过 PyPI 原样安装并分发 `certifi 2026.11.20`，未做任何修改。
 - **许可性质**：MPL-2.0 是**文件级弱 copyleft**：义务限于随分发保留许可证与版权声明、对该包自身的源码保持 MPL；**不会**传染到 Penyaku 的代码。Penyaku 不做证书链校验（不调用 PyHanko 的 validation context），也从不执行 certifi 的业务代码路径。
-- **决定**：owner 决定保留 PyHanko，certifi 作为**唯一非宽松许可项**明确登记；它是全部依赖里唯一的 MPL/copyleft 组件，其余依赖均为 MIT / Apache-2.0 / BSD / PSF-2.0。
+- **本交付的处理**：选择保留 PyHanko，并把 certifi（MPL-2.0，`pyhanko-certvalidator` 硬依赖、未修改）作为**唯一非宽松许可项**登记；它是全部依赖里唯一的 MPL/copyleft 组件，其余依赖均为 MIT / Apache-2.0 / BSD / PSF-2.0。该例外已在交付报告中向 owner 明确标注，是否接受待 owner 确认；若不接受只能更换签名库（或维护去掉 certifi 的分支，见下一条）。
 - **若不接受时的替换影响**：PyHanko 没有去掉 certifi 的版本，只能更换整个签名库（Python 生态里宽松许可的替代很少，需重新 spike 并重做签署/可见外观/多签验证），或维护一个去掉 certifi 的 `pyhanko-certvalidator` 分支（MIT，允许 fork）。
 - 许可证全文与版权声明见文末「附录 A」。`tests/test_dependency_licenses.py` 把它登记为唯一允许的 copyleft 例外，其他任何非宽松依赖都会让测试失败。
 
