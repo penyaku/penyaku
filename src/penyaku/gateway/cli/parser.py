@@ -55,7 +55,7 @@ EXIT_CODES_EPILOG = """\
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or

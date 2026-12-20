@@ -54,7 +54,10 @@ def load_signature_image(path: Path) -> Image.Image:
             if opened.mode in _EMBEDDABLE_MODES:
                 return opened
             has_alpha = "A" in opened.getbands()
-            return opened.convert("RGBA" if has_alpha else "RGB")
+            converted = opened.convert("RGBA" if has_alpha else "RGB")
+            # Pillow leaves ``format`` unset on an image it created; this one still is the decoded file.
+            converted.format = opened.format
+            return converted
 
 
 class SignatureImageStamp(StaticContentStamp):

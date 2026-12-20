@@ -59,10 +59,16 @@ def test_load_signature_image_rejects_non_images(image_fixtures):
         load_signature_image(image_fixtures / "broken.png")
 
 
-def test_load_signature_image_converts_unusual_modes(tmp_path):
-    cmyk = tmp_path / "cmyk.jpg"
-    Image.new("CMYK", (10, 10), (1, 2, 3, 4)).save(cmyk)
-    assert load_signature_image(cmyk).mode == "RGB"
+@pytest.mark.parametrize(
+    ("file_name", "mode", "colour", "file_format"),
+    [("cmyk.jpg", "CMYK", (1, 2, 3, 4), "JPEG"), ("one-bit.png", "1", 1, "PNG"), ("sixteen-bit.png", "I;16", 30000, "PNG")],
+)
+def test_load_signature_image_converts_unusual_modes_and_keeps_the_file_format(tmp_path, file_name, mode, colour, file_format):
+    image = tmp_path / file_name
+    Image.new(mode, (10, 10), colour).save(image)
+    loaded = load_signature_image(image)
+    # Served to the preview page as the file it is: the converted copy still says which format that is.
+    assert (loaded.mode, loaded.format) == ("RGB", file_format)
     gif = tmp_path / "x.gif"
     Image.new("RGB", (10, 10)).save(gif)
     from penyaku.domain.signing.errors import InvalidSignatureImageError

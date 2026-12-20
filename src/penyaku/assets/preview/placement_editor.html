@@ -73,6 +73,28 @@ main { flex: 1; overflow: auto; padding: 16px; }
 </main>
 <div id="notice" role="status" hidden></div>
 <script type="application/json" id="penyaku-state">__PENYAKU_STATE__</script>
+<script id="penyaku-placement">
+// The placement arithmetic of this page, free of the DOM so that tests run it as it is.
+// A placement is settled when it is exactly what Confirm sends and `penyaku sign` accepts:
+// every value rounded to 0.1 pt first, then clamped onto the visible page with the server's
+// rule (x >= 0 and x + width <= page width, likewise for y), so that rounding can never
+// push an edge off the page.
+function roundToTenth(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function settlePlacement(placement, page) {
+  const width = Math.min(Math.max(0.1, roundToTenth(placement.width)), page.width);
+  const height = Math.min(Math.max(0.1, roundToTenth(placement.height)), page.height);
+  const limit = (value, highest) => Math.round(Math.min(Math.max(0, value), highest) * 1e6) / 1e6;
+  return {
+    x: limit(roundToTenth(placement.x), page.width - width),
+    y: limit(roundToTenth(placement.y), page.height - height),
+    width: width,
+    height: height
+  };
+}
+</script>
 <script id="penyaku-app">
 (function () {
   "use strict";
@@ -96,16 +118,18 @@ main { flex: 1; overflow: auto; padding: 16px; }
   let fitted = true;
   let done = false;
 
-  const round = (value) => Math.round(value * 10) / 10;
+  // Every change settles the placement: what the readout shows is exactly what Confirm sends.
+  function settle() {
+    const settled = settlePlacement({ x, y, width, height }, { width: state.pageWidth, height: state.pageHeight });
+    x = settled.x;
+    y = settled.y;
+    width = settled.width;
+    height = settled.height;
+  }
 
   function fitZoom() {
     const free = Math.min((workspace.clientWidth - 32) / state.pageWidth, (workspace.clientHeight - 32) / state.pageHeight);
     return Math.max(0.2, Math.min(4, free));
-  }
-
-  function clamp() {
-    x = Math.min(Math.max(0, x), Math.max(0, state.pageWidth - width));
-    y = Math.min(Math.max(0, y), Math.max(0, state.pageHeight - height));
   }
 
   function render() {
@@ -115,26 +139,25 @@ main { flex: 1; overflow: auto; padding: 16px; }
     signature.style.top = y * zoom + "px";
     signature.style.width = width * zoom + "px";
     signature.style.height = height * zoom + "px";
-    outputs.x.textContent = round(x).toFixed(1);
-    outputs.y.textContent = round(y).toFixed(1);
-    outputs.width.textContent = round(width).toFixed(1);
-    outputs.height.textContent = round(height).toFixed(1);
+    outputs.x.textContent = String(x);
+    outputs.y.textContent = String(y);
+    outputs.width.textContent = String(width);
+    outputs.height.textContent = String(height);
   }
 
   function nudge(dx, dy) {
     x += dx;
     y += dy;
-    clamp();
+    settle();
     render();
   }
 
-  // Resizing keeps the aspect ratio; the signature never leaves the page.
-  function resizeTo(requested) {
-    const ratio = height / width;
+  // Resizing keeps the aspect ratio the rectangle had when the drag began; the signature never leaves the page.
+  function resizeTo(requested, ratio) {
     const widest = Math.max(10, Math.min(state.pageWidth - x, (state.pageHeight - y) / ratio));
     width = Math.min(Math.max(10, requested), widest);
     height = width * ratio;
-    clamp();
+    settle();
     render();
   }
 
@@ -161,14 +184,15 @@ main { flex: 1; overflow: auto; padding: 16px; }
     startDrag(event, (dx, dy, origin) => {
       x = origin.x + dx / zoom;
       y = origin.y + dy / zoom;
-      clamp();
+      settle();
       render();
     });
   });
 
   handle.addEventListener("pointerdown", (event) => {
     if (done) return;
-    startDrag(event, (dx, dy, origin) => resizeTo(origin.width + dx / zoom));
+    const ratio = height / width;
+    startDrag(event, (dx, dy, origin) => resizeTo(origin.width + dx / zoom, ratio));
   });
 
   signature.addEventListener("keydown", (event) => {
@@ -217,7 +241,7 @@ main { flex: 1; overflow: auto; padding: 16px; }
   byId("confirm").addEventListener("click", async () => {
     if (done) return;
     try {
-      await post(state.confirmUrl, { x: round(x), y: round(y), width: round(width), height: round(height) });
+      await post(state.confirmUrl, { x: x, y: y, width: width, height: height });
       lock();
       show("Position confirmed. You can close this tab.");
     } catch (error) {

@@ -82,7 +82,7 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -179,7 +179,7 @@ output:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -257,7 +257,7 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -343,7 +343,7 @@ limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -541,7 +541,7 @@ interactive mode (--ui):
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -553,7 +553,7 @@ exit codes:
 两种模式，同一套坐标系。`preview` 永不修改 INPUT，也从不签名。
 
 - **合成图（默认模式）**：签名图通过 `sign --image` 的同一段代码贴到 INPUT 的临时副本上（同样的落点规则，先 CropBox 再 `/Rotate`，拉伸填满矩形），再把这一页按阅读器显示的样子栅格化。因此图片展示的就是 `sign` 将要产生的结果；e2e 测试在普通页、旋转页和带 CropBox 的页上，把它与 poppler 对已签署 PDF 的渲染逐像素比对。加 `--grid` 时在页面上叠加浅色坐标网格（按 pt 标注，原点在左上，即上文契约的坐标）和矩形轮廓，可以直接从图上读出坐标。
-- **交互模式（`--ui`）**：CLI 自己（仅标准库）在本地提供的一个网页。页面显示渲染后的签署页，签名图作为可拖拽元素放在上面：鼠标或触摸拖动，方向键微调（1 pt，Shift + 方向键 10 pt），拖右下角缩放（保持纵横比）；实时显示 x、y、width、height（pt）。**确认**用 `sign` 的规则校验矩形（必须完全在可见页内）并输出位置；**取消**则什么都不放。CLI 阻塞到二者之一发生。URL 单独一行打到 stderr，`--json` 下也是如此；有桌面环境时自动打开浏览器（`--no-open` 跳过；找不到浏览器不算错误）。
+- **交互模式（`--ui`）**：CLI 自己（仅标准库）在本地提供的一个网页。页面显示渲染后的签署页，签名图作为可拖拽元素放在上面：鼠标或触摸拖动，方向键微调（1 pt，Shift + 方向键 10 pt），拖右下角缩放（保持纵横比）；实时显示 x、y、width、height（pt）。移动或缩放时每个值取整到 0.1 pt，矩形始终保持在页内，因此页面显示的数字就是**确认**发送的数字（贴到页边时保留页面自身的尺寸，例如 A4 页的 595.276 pt）；用 `--x/--y` 给出的位置在你动它之前原样发送。**确认**用 `sign` 的规则校验矩形（必须完全在可见页内）并输出位置；**取消**则什么都不放。CLI 阻塞到二者之一发生。URL 单独一行打到 stderr，`--json` 下也是如此；有桌面环境时自动打开浏览器（`--no-open` 跳过；找不到浏览器不算错误）。
 
 | 选项 | 含义 |
 |---|---|
@@ -594,7 +594,7 @@ exit codes:
 
 无桌面的 Agent：运行 `penyaku preview … --ui --no-open --timeout 600 --json`，把 stderr 里的 URL 转给人（或用浏览器工具打开），对方确认后从 stdout 读 JSON。
 
-页面服务只提供四样东西——页面、页面图、签名图、确认/取消接口——其余一律 404，没有目录浏览。页面是一份自包含的 HTML 文档，其 Content-Security-Policy 不允许任何外部资源和网络请求。默认只绑定 `127.0.0.1`，`Host` 头指向其他机器的请求被拒绝。绑定其他 `--host` 时，每个 URL 都带本次运行随机生成的 token（192 位），无 token 的请求一律拒绝。
+页面服务只提供四样东西——页面、页面图、签名图、确认/取消接口——其余一律 404，没有目录浏览。页面是一份自包含的 HTML 文档，其 Content-Security-Policy 不允许任何外部资源和网络请求。默认只绑定 `127.0.0.1`，`Host` 头既不是回环名也不是实际绑定地址的请求被拒绝（例如 `--host 127.0.0.2` 时只接受 `127.0.0.2` 和回环名）。绑定其他 `--host` 时，每个 URL 都带本次运行随机生成的 token（192 位），无 token 的请求一律拒绝。
 
 #### 从预览到签署
 

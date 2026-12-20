@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import signal
@@ -272,8 +273,8 @@ def post(http, url, payload) -> tuple[int, dict]:
         return error.code, json.loads(error.read())
 
 
-def ui_arguments(pdf_fixtures, image_fixtures, *extra, page=2, image=TOP_BOTTOM) -> list[str]:
-    return [str(pdf_fixtures / "three-pages-a4.pdf"), "--image", str(image_fixtures / image), "--page", str(page), "--ui", "--no-open", *extra]
+def ui_arguments(pdf_fixtures, image_fixtures, *extra, page=2, image=TOP_BOTTOM, source=None) -> list[str]:
+    return [str(source or pdf_fixtures / "three-pages-a4.pdf"), "--image", str(image_fixtures / image), "--page", str(page), "--ui", "--no-open", *extra]
 
 
 def page_state(html: bytes) -> dict:
@@ -513,3 +514,103 @@ def _can_bind(address: tuple[str, int]) -> bool:
     except OSError:
         return False
     return True
+
+
+@pytest.mark.parametrize(
+    ("file_name", "mode", "colour", "media_type"),
+    [
+        ("one-bit.png", "1", 1, "image/png"),
+        ("sixteen-bit-grey.png", "I;16", 30000, "image/png"),
+        ("cmyk.jpg", "CMYK", (0, 0, 0, 255), "image/jpeg"),
+    ],
+)
+def test_the_page_serves_signature_images_of_every_supported_mode(pdf_fixtures, image_fixtures, tmp_path, file_name, mode, colour, media_type):
+    """Scans and Photoshop exports (1-bit, 16-bit, CMYK) are decoded through a converted copy; `--ui` used to end in INTERNAL_ERROR."""
+    image = tmp_path / file_name
+    Image.new(mode, (40, 24), colour).save(image)
+    ui = start_ui(*ui_arguments(pdf_fixtures, image_fixtures, "--json", page=1, image=image))
+    try:
+        status, headers, served = get(ui.http, ui.url + "signature.png")
+        assert (status, headers["Content-Type"], served) == (200, media_type, image.read_bytes())
+        assert post(ui.http, ui.url + "confirm", {"x": 3, "y": 4, "width": 30, "height": 40}) == (200, {"ok": True, "x": 3, "y": 4, "width": 30, "height": 40})
+    finally:
+        code, stdout, stderr = ui.finish()
+    assert code == 0 and json.loads(stdout)["x"] == 3, stderr
+
+
+def test_another_loopback_address_serves_the_url_the_cli_prints(pdf_fixtures, image_fixtures):
+    """`--host 127.0.0.2`: the URL on stderr used to be refused by its own server (Host was checked against 127.0.0.1 only)."""
+    if not _can_bind(("127.0.0.2", 0)):
+        pytest.skip("127.0.0.2 cannot be bound on this machine")
+    ui = start_ui(*ui_arguments(pdf_fixtures, image_fixtures, "--json", "--host", "127.0.0.2"))
+    try:
+        assert ui.url.startswith("http://127.0.0.2:") and "token" not in ui.url
+        assert get(ui.http, ui.url)[0] == 200 and get(ui.http, ui.url + "page.png")[0] == 200
+        assert get(ui.http, ui.url, headers={"Host": "attacker.example"})[0] == 403
+        assert post(ui.http, ui.url + "confirm", {"x": 1, "y": 2, "width": 30, "height": 40}) == (200, {"ok": True, "x": 1, "y": 2, "width": 30, "height": 40})
+    finally:
+        code, stdout, stderr = ui.finish()
+    assert code == 0 and json.loads(stdout)["x"] == 1
+    assert stderr == ui.url + "\n"
+
+
+def test_probing_requests_are_refused_and_the_cli_stderr_stays_clean(pdf_fixtures, image_fixtures):
+    """A non-ASCII token and a malformed Content-Length used to crash the handler thread: tracebacks on stderr, no answer."""
+    ui = start_ui(*ui_arguments(pdf_fixtures, image_fixtures, "--json", "--host", "0.0.0.0"))
+    try:
+        address, token = ui.url.split("?token=")
+        for query in ("?token=%E4%B8%AD%E6%96%87", "?token=%80%81", "?token=" + "%C3%A9" * 400):
+            status, _, body = get(ui.http, address + query)
+            assert (status, json.loads(body)["error"]["code"]) == (403, "FORBIDDEN"), query
+        host, _, port = address.rstrip("/").removeprefix("http://").rpartition(":")
+        body = json.dumps({"x": 1, "y": 2, "width": 30, "height": 40}).encode()
+        for length in ("abc", "1.5", "-1", "-99999999"):
+            status, _, refused = post_raw(host, int(port), f"/confirm?token={token}", [("Content-Type", "application/json"), ("Content-Length", length)], body)
+            assert (status, json.loads(refused)["error"]["code"]) == (400, "USAGE_ERROR"), length
+        status, _, _ = post_raw(host, int(port), f"/confirm?token={token}", [("Content-Type", "application/json"), ("Content-Length", str(len(body)))], body)
+        assert status == 200
+    finally:
+        code, stdout, stderr = ui.finish()
+    assert code == 0 and json.loads(stdout)["y"] == 2
+    assert stderr == ui.url + "\n"  # the URL and nothing else: no traceback from a handler thread
+
+
+def post_raw(host: str, port: int, path: str, headers: list[tuple[str, str]], body: bytes) -> tuple[int, dict, bytes]:
+    """POST with exactly these header lines (http.client would not let Content-Length be malformed)."""
+    connection = http.client.HTTPConnection(host, port, timeout=5)
+    try:
+        connection.putrequest("POST", path)
+        for name, value in headers:
+            connection.putheader(name, value)
+        connection.endheaders(message_body=body)  # the connection stays open until the answer
+        response = connection.getresponse()
+        return response.status, dict(response.headers), response.read()
+    finally:
+        connection.close()
+
+
+def test_an_a4_page_in_points_keeps_its_fractional_size_and_its_edges(run_cli, pdf_fixtures, image_fixtures, tmp_path):
+    """595.276 x 841.89 pt: the page is shown with its exact size and a rectangle on its edges is confirmed as such."""
+    from pypdf import PdfWriter
+
+    source = tmp_path / "a4.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=595.276, height=841.89)
+    with source.open("wb") as stream:
+        writer.write(stream)
+    ui = start_ui(*ui_arguments(pdf_fixtures, image_fixtures, "--json", page=1, source=source))
+    try:
+        state = page_state(get(ui.http, ui.url)[2])
+        assert (state["pageWidth"], state["pageHeight"]) == (595.276, 841.89)
+        confirmed = {"x": 395.276, "y": 741.89, "width": 200, "height": 100}
+        assert post(ui.http, ui.url + "confirm", confirmed) == (200, {"ok": True, **confirmed})
+    finally:
+        code, stdout, _ = ui.finish()
+    assert code == 0
+    document = json.loads(stdout)
+    assert (document["x"], document["y"], document["width"], document["height"]) == (395.276, 741.89, 200, 100)
+    # What the page printed is what `sign` places, on that same fractional page.
+    signed = tmp_path / "signed.pdf"
+    placement = ["--page", "1", "--x", str(document["x"]), "--y", str(document["y"]), "--width", "200", "--height", "100"]
+    assert run_cli("sign", source, "--image", image_fixtures / TOP_BOTTOM, *placement, "-o", signed).exit_code == 0
+    assert within(bbox_of(render_page(signed, 1, dpi=144), BLUE), (round(395.276 * 2), round(741.89 * 2), round(395.276 * 2) + 399, round(741.89 * 2) + 98), 2)

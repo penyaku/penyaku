@@ -1,13 +1,21 @@
-"""LocalHttpPlacementEditor: the one-shot page server, driven in-process with urllib (no proxy)."""
+"""LocalHttpPlacementEditor: the one-shot page server, driven in-process with urllib (no proxy).
+
+The page's own placement logic runs in whatever JavaScript engine is on PATH (node, bun, deno), the
+way the end-to-end tests use the poppler and LibreOffice tools of the machine.
+"""
 
 from __future__ import annotations
 
+import http.client
 import json
+import shutil
 import socket
+import subprocess
 import threading
 import urllib.error
 import urllib.request
 from io import BytesIO
+from urllib.parse import urlsplit
 
 import pytest
 from PIL import Image
@@ -17,7 +25,11 @@ from penyaku.domain.signing.errors import (
     PreviewFailedError,
     PreviewTimedOutError,
 )
-from penyaku.domain.signing.model.page_geometry import PageBox, PageGeometry
+from penyaku.domain.signing.model.page_geometry import (
+    BOUNDARY_TOLERANCE,
+    PageBox,
+    PageGeometry,
+)
 from penyaku.domain.signing.model.page_image import PageImage, PageImageSize
 from penyaku.domain.signing.model.placement_session import PlacementSession
 from penyaku.domain.signing.model.preview_timeout import PreviewTimeout
@@ -25,6 +37,7 @@ from penyaku.domain.signing.model.render_scale import RenderScale
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.infrastructure.impl.core.signing.acl.local_placement_editor import (
     LocalHttpPlacementEditor,
+    acceptable_hosts,
     is_loopback,
 )
 
@@ -90,13 +103,13 @@ def start_editor(pdf_fixtures, image_fixtures):
     """Start the editor in a thread; return a function giving (running editor, http client, URL, its stderr)."""
     http = _http()
 
-    def start(host="127.0.0.1", port=0, timeout=None, placement=None, open_browser=False):
+    def start(host="127.0.0.1", port=0, timeout=None, placement=None, open_browser=False, image=None, geometry=A4):
         stderr = _Stderr()
         session = PlacementSession(
             source=pdf_fixtures / "three-pages-a4.pdf",
             page=2,
-            geometry=A4,
-            image=image_fixtures / "signature-transparent.png",
+            geometry=geometry,
+            image=image or image_fixtures / "signature-transparent.png",
             placement=placement or SignaturePlacement(2, 100, 100, 200, 100),
             scale=RenderScale(2),
         )
@@ -298,3 +311,270 @@ def _ipv6_loopback_available() -> bool:
 )
 def test_is_loopback(host, expected):
     assert is_loopback(host) is expected
+
+
+# --- signature pictures in the colour modes Pillow converts -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("file_name", "mode", "colour", "media_type"),
+    [
+        ("one-bit.png", "1", 1, "image/png"),
+        ("sixteen-bit-grey.png", "I;16", 30000, "image/png"),
+        ("cmyk.jpg", "CMYK", (0, 0, 0, 255), "image/jpeg"),
+    ],
+)
+def test_signature_images_of_every_supported_mode_are_served_with_their_type(start_editor, tmp_path, file_name, mode, colour, media_type):
+    """Decoding converts these to RGB and used to drop the file format, which crashed the page server."""
+    image = tmp_path / file_name
+    Image.new(mode, (8, 6), colour).save(image)
+    running, http, url, stderr = start_editor(image=image)
+    status, headers, served = get(http, url + "signature.png")
+    assert (status, headers["Content-Type"], served) == (200, media_type, image.read_bytes())
+    assert post(http, url + "confirm", WITHIN) == (200, {"ok": True, **WITHIN})
+    assert running.finish()["placement"] == SignaturePlacement(2, 120.5, 240, 150.3, 60)
+    assert stderr.text() == url + "\n"
+
+
+# --- who may talk to a server on a loopback address ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("host", "port", "accepted"),
+    [
+        ("127.0.0.2", 8080, {"127.0.0.1:8080", "localhost:8080", "[::1]:8080", "127.0.0.2:8080"}),
+        ("::1", 8080, {"127.0.0.1:8080", "localhost:8080", "[::1]:8080"}),
+        ("127.0.0.1", 80, {"127.0.0.1", "localhost", "[::1]"}),
+    ],
+)
+def test_a_loopback_server_also_answers_its_own_address(host, port, accepted):
+    assert acceptable_hosts(host, port) == frozenset(accepted)
+    assert acceptable_hosts("0.0.0.0", 8080) is None and acceptable_hosts("192.168.1.2", 8080) is None
+
+
+def test_another_loopback_address_is_served_under_its_own_host_header(start_editor):
+    """`--host 127.0.0.2` printed a URL that its own server refused with 403: only the fixed loopback names passed."""
+    if not _bindable("127.0.0.2"):
+        pytest.skip("127.0.0.2 cannot be bound on this machine")
+    running, http, url, _ = start_editor(host="127.0.0.2")
+    port = url.rsplit(":", 1)[1].strip("/")
+    assert url == f"http://127.0.0.2:{port}/"
+    assert get(http, url)[0] == 200 and get(http, url + "page.png")[0] == 200
+    assert get(http, url, headers={"Host": f"localhost:{port}"})[0] == 200
+    assert get(http, url, headers={"Host": f"127.0.0.1:{port}"})[0] == 200
+    assert get(http, url, headers={"Host": f"127.0.0.3:{port}"})[0] == 403  # any other address is still refused
+    assert get(http, url, headers={"Host": "evil.example"})[0] == 403
+    assert post(http, url + "confirm", WITHIN) == (200, {"ok": True, **WITHIN})
+    assert running.finish()["placement"] == SignaturePlacement(2, 120.5, 240, 150.3, 60)
+
+
+def _bindable(address: str) -> bool:
+    try:
+        socket.socket().bind((address, 0))
+    except OSError:
+        return False
+    return True
+
+
+# --- malformed requests are answered, not crashed on ---------------------------------------------------
+
+
+def test_a_token_with_non_ascii_characters_is_refused_without_a_traceback(start_editor, capsys):
+    """compare_digest refuses such text; the handler thread used to die on it and send nothing at all."""
+    running, http, printed, _ = start_editor(host="0.0.0.0")
+    address, _ = printed.split("?token=")
+    for query in ("?token=%E4%B8%AD%E6%96%87", "?token=%80%81", "?token=" + "%C3%A9" * 400):
+        status, _, body = get(http, address + query)
+        assert (status, json.loads(body)["error"]["code"]) == (403, "FORBIDDEN"), query
+    assert "Traceback" not in capsys.readouterr().err
+    assert post(http, printed.replace("/?", "/cancel?"), {}) == (200, {"ok": True, "cancelled": True})
+    assert isinstance(running.finish()["error"], PreviewCancelledError)
+
+
+def test_a_malformed_content_length_is_a_usage_error(start_editor, capsys):
+    """Not a number: the handler used to crash. Negative: it read the body until the client went away."""
+    running, http, url, _ = start_editor()
+    authority = urlsplit(url).netloc
+    body = json.dumps(WITHIN).encode()
+    headers = [("Host", authority), ("Content-Type", "application/json")]
+    for length in ("abc", "1.5", "-1", "-99999999"):
+        status, payload = post_raw(authority, [*headers, ("Content-Length", length)], body)
+        assert (status, payload["error"]["code"]) == (400, "USAGE_ERROR"), length
+    assert "Traceback" not in capsys.readouterr().err
+    assert running.outcome == {} and running.thread.is_alive()  # nothing was decided
+    status, payload = post_raw(authority, [*headers, ("Content-Length", str(len(body)))], body)
+    assert (status, payload) == (200, {"ok": True, **WITHIN})
+    assert running.finish()["placement"] == SignaturePlacement(2, 120.5, 240, 150.3, 60)
+
+
+def post_raw(authority: str, headers: list[tuple[str, str]], body: bytes) -> tuple[int, dict]:
+    """POST /confirm with exactly these header lines (http.client would not let Content-Length be malformed)."""
+    host, _, port = authority.rpartition(":")
+    connection = http.client.HTTPConnection(host.strip("[]"), int(port), timeout=3)
+    try:
+        connection.putrequest("POST", "/confirm")
+        for name, value in headers:
+            connection.putheader(name, value)
+        connection.endheaders(message_body=body)  # the connection stays open until the answer
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        connection.close()
+
+
+# --- the page's own placement logic, run as served in a JavaScript engine ------------------------------
+
+_PLACEMENT_BLOCK = '<script id="penyaku-placement">'
+_APP_BLOCK = '<script id="penyaku-app">'
+# (page in points, placement as the pointer left it, what Confirm sends): rounding each value on its own
+# used to overshoot the page (595.3 on a 595.276 pt page) and the server refused the confirmation.
+_SETTLE_CASES = [
+    ((595.276, 841.89), {"x": 0.276, "y": 100, "width": 595.276, "height": 50}, {"x": 0, "y": 100, "width": 595.276, "height": 50}),
+    ((595.276, 841.89), {"x": 395.9, "y": 0, "width": 200, "height": 50}, {"x": 395.276, "y": 0, "width": 200, "height": 50}),
+    ((595.276, 841.89), {"x": 10, "y": 741.94, "width": 100, "height": 100}, {"x": 10, "y": 741.89, "width": 100, "height": 100}),
+    ((595, 842), {"x": 395.05, "y": 50, "width": 199.95, "height": 60}, {"x": 395, "y": 50, "width": 200, "height": 60}),
+    ((595, 842), {"x": 120.44, "y": 240.05, "width": 150.34, "height": 60}, {"x": 120.4, "y": 240.1, "width": 150.3, "height": 60}),
+    ((595, 842), {"x": 5000, "y": -3, "width": 900, "height": 9000}, {"x": 0, "y": 0, "width": 595, "height": 842}),
+    ((595, 842), {"x": 100, "y": 100, "width": 0.04, "height": 10}, {"x": 100, "y": 100, "width": 0.1, "height": 10}),
+]
+_SWEEP_PAGES = [(595, 842), (595.276, 841.89), (842, 595), (100.5, 30.25), (1, 1), (2000, 1234.5)]
+
+_SETTLE_SWEEP = """
+const settled = CASES.map((c) => settlePlacement(c.placement, c.page));
+const violations = [];
+let seed = 20261220;
+const random = () => {
+  seed = ((Math.imul(seed, 1103515245) + 12345) >>> 0) & 0x7fffffff;
+  return seed / 2147483648;
+};
+for (let round = 0; round < 2000; round++) {
+  for (const page of PAGES) {
+    const p = settlePlacement(
+      { x: (random() - 0.25) * page.width, y: (random() - 0.25) * page.height,
+        width: random() * page.width * 1.5, height: random() * page.height * 1.5 },
+      page);
+    const inside = p.x >= -TOLERANCE && p.y >= -TOLERANCE && p.width > 0 && p.height > 0
+      && p.x + p.width <= page.width + TOLERANCE && p.y + p.height <= page.height + TOLERANCE;
+    if (!inside) violations.push({ page: page, placement: p });
+  }
+}
+console.log(JSON.stringify({ settled: settled, violations: violations }));
+"""
+
+# Enough of a DOM for the page: elements with style, listeners, readout text and a fixed workspace size.
+_FAKE_DOM = """
+class Element {
+  constructor(id) {
+    this.id = id; this.style = {}; this.listeners = {}; this.textContent = ""; this.clientWidth = 1000; this.clientHeight = 1000;
+  }
+  addEventListener(type, listener) { (this.listeners[type] = this.listeners[type] || []).push(listener); }
+  removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] || []).filter((other) => other !== listener); }
+  fire(type, properties) {
+    const event = Object.assign({ preventDefault() {}, target: this, currentTarget: this, pointerId: 1, pointerType: "mouse", button: 0, shiftKey: false, key: "" }, properties);
+    return (this.listeners[type] || []).map((listener) => listener(event));
+  }
+  setPointerCapture() {}
+  focus() {}
+}
+const elements = {};
+const document = { getElementById(id) { return elements[id] || (elements[id] = new Element(id)); } };
+const window = { addEventListener() {} };
+let sent = null;
+const fetch = async (url, options) => {
+  sent = { url: url, body: JSON.parse(options.body) };
+  return { ok: true, status: 200, json: async () => ({ ok: true }) };
+};
+document.getElementById("penyaku-state").textContent = __STATE__;
+"""
+
+_PAGE_SCENARIO = """
+(async () => {
+  const signature = document.getElementById("signature");
+  const handle = document.getElementById("handle");
+  const readout = () => ["x", "y", "width", "height"].map((name) => Number(document.getElementById(name).textContent));
+  // One drag: pointerdown, one pointermove per [dx, dy] of the path (CSS pixels), pointerup.
+  const drag = (element, path) => {
+    element.fire("pointerdown", { clientX: 500, clientY: 500 });
+    for (const [dx, dy] of path) element.fire("pointermove", { clientX: 500 + dx, clientY: 500 + dy });
+    const [dx, dy] = path[path.length - 1];
+    element.fire("pointerup", { clientX: 500 + dx, clientY: 500 + dy });
+  };
+  const steps = [{ action: "start", readout: readout() }];
+  for (const action of ACTIONS) {
+    if (action[0] === "drag") drag(action[1] === "handle" ? handle : signature, action[2]);
+    else signature.fire("keydown", { key: action[1], shiftKey: action[2] });
+    steps.push({ action: action, readout: readout() });
+  }
+  await Promise.all(document.getElementById("confirm").fire("click", {}));
+  console.log(JSON.stringify({ steps: steps, sent: sent }));
+})();
+"""
+
+def _script(html: str, opening: str) -> str:
+    return html.split(opening, 1)[1].split("</script>", 1)[0]
+
+
+def _served_page(start_editor, **options) -> str:
+    running, http, url, _ = start_editor(**options)
+    status, _, html = get(http, url)
+    assert status == 200
+    assert post(http, url + "cancel", {})[0] == 200
+    running.finish()
+    return html.decode()
+
+
+def _run_js(tmp_path, *sources: str) -> dict:
+    """Run the sources in the first JavaScript engine on PATH and return the JSON object they print."""
+    engine = next(([name, *prefix] for name, prefix in (("node", ()), ("bun", ()), ("deno", ("run",))) if shutil.which(name)), None)
+    if engine is None:
+        pytest.skip("no JavaScript engine on PATH (node, bun or deno): the page's own logic was not run")
+    script = tmp_path / "page.js"
+    script.write_text("\n".join(sources), encoding="utf-8")
+    completed = subprocess.run([*engine, str(script)], capture_output=True, text=True, timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def test_settling_rounds_first_and_keeps_every_edge_on_the_page(start_editor, tmp_path):
+    html = _served_page(start_editor)
+    cases = [{"page": {"width": page[0], "height": page[1]}, "placement": placement} for page, placement, _ in _SETTLE_CASES]
+    pages = [{"width": width, "height": height} for width, height in _SWEEP_PAGES]
+    result = _run_js(
+        tmp_path,
+        _script(html, _PLACEMENT_BLOCK),
+        f"const CASES = {json.dumps(cases)};\nconst PAGES = {json.dumps(pages)};\nconst TOLERANCE = {BOUNDARY_TOLERANCE!r};\n",
+        _SETTLE_SWEEP,
+    )
+    assert result["settled"] == [expected for _, _, expected in _SETTLE_CASES]
+    assert result["violations"] == []
+
+
+@pytest.mark.parametrize("page", [(595, 842), (595.276, 841.89)], ids=["595 x 842 pt", "595.276 x 841.89 pt"])
+@pytest.mark.parametrize(
+    ("actions", "expected"),
+    [
+        ([["drag", "signature", [[300, 0], [900, 0], [20000, 0]]]], {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)}),
+        ([["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["key", "ArrowRight", True], ["key", "ArrowRight", True]], {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)}),
+        ([["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[30.04, 20], [300, 200], [20000, 20000]]]], {595: (0, 0, 595, 297.5), 595.276: (0, 0, 595.276, 297.6)}),
+    ],
+    ids=["dragged against the right edge", "pushed past the right edge with Shift + ArrowRight", "dragged to the corner and resized to the page width"],
+)
+def test_the_page_confirms_what_its_readout_shows_and_the_server_accepts_it(start_editor, tmp_path, page, actions, expected):
+    """The whole page script, driven without a browser: the readout is exactly what Confirm sends, and the server takes it."""
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, *page)))
+    status, _, html = get(http, url)
+    assert status == 200
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
+    )
+    sent = result["sent"]["body"]
+    assert (sent["x"], sent["y"], sent["width"], sent["height"]) == expected[page[0]]
+    assert result["steps"][0]["readout"] == [100, 100, 200, 100]  # the placement from the command line is shown as given
+    assert result["steps"][-1]["readout"] == [sent[name] for name in ("x", "y", "width", "height")]
+    assert post(http, url + "confirm", sent) == (200, {"ok": True, **sent})
+    assert running.finish()["placement"] == SignaturePlacement(2, *expected[page[0]])

@@ -66,12 +66,14 @@ def _inline_block(template: str, start: str, end: str) -> str:
 
 
 _TEMPLATE = _read_template()
-# The hashes of the two inline blocks let the page run scripts and styles without 'unsafe-inline'.
+_SCRIPT_BLOCKS = ('<script id="penyaku-placement">', '<script id="penyaku-app">')
+# The hashes of the inline blocks let the page run scripts and styles without 'unsafe-inline'.
 _CONTENT_SECURITY_POLICY = "; ".join(
     (
         "default-src 'none'",
         "img-src 'self' data:",
-        "script-src " + _csp_hash(_inline_block(_TEMPLATE, '<script id="penyaku-app">', "</script>")),
+        "script-src "
+        + " ".join(_csp_hash(_inline_block(_TEMPLATE, start, "</script>")) for start in _SCRIPT_BLOCKS),
         "style-src " + _csp_hash(_inline_block(_TEMPLATE, "<style>", "</style>")),
         "connect-src 'self'",
         "base-uri 'none'",
@@ -89,6 +91,19 @@ def is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host.strip("[]")).is_loopback
     except ValueError:  # a machine name is not trusted to be local
         return False
+
+
+def acceptable_hosts(host: str, port: int) -> frozenset[str] | None:
+    """The ``Host`` headers a server bound to ``host`` answers, or ``None`` when any address may reach it.
+
+    On a loopback address that is the loopback names plus the address actually bound (``127.0.0.2``
+    is not ``127.0.0.1``), each followed by the port unless it is 80; every other ``Host`` is refused.
+    """
+    if not is_loopback(host):
+        return None
+    own = f"[{host}]" if ":" in host else host
+    suffix = "" if port == 80 else f":{port}"
+    return frozenset(name + suffix for name in (*_LOOPBACK_NAMES, own))
 
 
 class LocalHttpPlacementEditor:
@@ -215,7 +230,7 @@ class _Resources:
         self.token = token
         self.session = session
         self.outcome = _Outcome()
-        self.acceptable_hosts: frozenset[str] = frozenset()
+        self.acceptable_hosts: frozenset[str] | None = None
 
 
 class _EditorServer(ThreadingHTTPServer):
@@ -228,9 +243,7 @@ class _EditorServer(ThreadingHTTPServer):
             self.address_family = socket.AF_INET6
         super().__init__(address, _EditorRequestHandler)
         host, port = self.server_address[:2]
-        if is_loopback(host):
-            suffix = "" if port == 80 else f":{port}"
-            resources.acceptable_hosts = frozenset(name + suffix for name in _LOOPBACK_NAMES)
+        resources.acceptable_hosts = acceptable_hosts(host, port)
 
     def url(self) -> str:
         host, port = self.server_address[:2]
@@ -307,7 +320,10 @@ class _EditorRequestHandler(BaseHTTPRequestHandler):
         self._finish({"ok": True, **values})
 
     def _placement_values(self) -> dict[str, float]:
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = max(0, int(self.headers.get("Content-Length") or 0))  # a negative one must not read on and on
+        except ValueError:
+            raise _Refusal(400, "USAGE_ERROR", "Content-Length must be a whole number of bytes") from None
         if length > _MAX_BODY_BYTES:
             raise _Refusal(413, "PAYLOAD_TOO_LARGE", "the request body is too long")
         try:
@@ -325,11 +341,12 @@ class _EditorRequestHandler(BaseHTTPRequestHandler):
         resources = self.server.resources
         if resources.token is not None:
             given = parse_qs(request.query).get("token", [""])[0]
-            if not hmac.compare_digest(given, resources.token):
+            # Compared as bytes: compare_digest refuses text that carries non-ASCII characters, and a query may.
+            if not hmac.compare_digest(given.encode("utf-8"), resources.token.encode("ascii")):
                 self._refuse(403, "FORBIDDEN", "a valid token is required in the URL")
                 return False
         host = self.headers.get("Host")
-        if resources.acceptable_hosts and host not in resources.acceptable_hosts:
+        if resources.acceptable_hosts is not None and host not in resources.acceptable_hosts:
             self._refuse(403, "FORBIDDEN", f"Host {host!r} is not this server")
             return False
         return True

@@ -82,7 +82,7 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -179,7 +179,7 @@ output:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -257,7 +257,7 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -343,7 +343,7 @@ limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -541,7 +541,7 @@ interactive mode (--ui):
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input, invalid scale or timeout)
+     output equals the input or the signature image, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
   5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
@@ -553,7 +553,7 @@ exit codes:
 Two modes, one coordinate system. `preview` never modifies INPUT and never signs anything.
 
 - **Composite (the default)**: the signature image is stamped onto a temporary copy of INPUT through the very code path of `sign --image` (same placement rules, CropBox and `/Rotate` applied, stretched to fill the rectangle), and that page is rendered as a viewer displays it. The picture therefore shows exactly what `sign` will produce; the e2e tests compare it, pixel for pixel, with poppler's rendering of the signed PDF on plain, rotated and cropped pages. With `--grid` a light coordinate grid labelled in points (origin top-left, the coordinates of the contract above) and the outline of the rectangle are drawn over the page, so a position can be read off the picture.
-- **Interactive (`--ui`)**: a local web page served by the CLI itself (standard library only). The page shows the rendered page with the signature as a draggable element: drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift + arrow 10 pt), resize it by its bottom-right corner (the aspect ratio is kept); x, y, width and height in points are shown live. **Confirm** checks the rectangle with the rule of `sign` (entirely inside the visible page) and prints the position; **Cancel** places nothing. The CLI blocks until one of the two happens. The URL is printed on stderr, on its own line, even with `--json`; a browser is opened when a desktop session exists (`--no-open` skips it, and finding no browser is not an error).
+- **Interactive (`--ui`)**: a local web page served by the CLI itself (standard library only). The page shows the rendered page with the signature as a draggable element: drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift + arrow 10 pt), resize it by its bottom-right corner (the aspect ratio is kept); x, y, width and height in points are shown live. As you move or resize, each value is rounded to 0.1 pt and the rectangle is kept on the page, so the numbers shown are exactly the ones **Confirm** sends (a rectangle pulled to an edge keeps the page's own size there, e.g. 595.276 pt on an A4 page); a position given with `--x/--y` is sent as given until you touch it. **Confirm** checks the rectangle with the rule of `sign` (entirely inside the visible page) and prints the position; **Cancel** places nothing. The CLI blocks until one of the two happens. The URL is printed on stderr, on its own line, even with `--json`; a browser is opened when a desktop session exists (`--no-open` skips it, and finding no browser is not an error).
 
 | Option | Meaning |
 |---|---|
@@ -594,7 +594,7 @@ Without `--json` the interactive mode prints the position as one line of argumen
 
 Agents without a desktop: run `penyaku preview … --ui --no-open --timeout 600 --json`, hand the URL from stderr to the person (or open it in a browser tool), and read the JSON from stdout once they confirm.
 
-The page server offers exactly four things — the page, the page picture, the signature picture and the confirm/cancel endpoints — and answers 404 to everything else; there is no directory listing. The page is one self-contained HTML document whose Content-Security-Policy permits no external resource and no network request. It is bound to `127.0.0.1` by default, and requests whose `Host` header names another machine are refused. With any other `--host`, every URL carries a random token generated for this run (192 bits) and requests without it are refused.
+The page server offers exactly four things — the page, the page picture, the signature picture and the confirm/cancel endpoints — and answers 404 to everything else; there is no directory listing. The page is one self-contained HTML document whose Content-Security-Policy permits no external resource and no network request. It is bound to `127.0.0.1` by default, and requests whose `Host` header is neither a loopback name nor the address actually bound (`127.0.0.2` with `--host 127.0.0.2`) are refused. With any other `--host`, every URL carries a random token generated for this run (192 bits) and requests without it are refused.
 
 #### From preview to signed PDF
 
