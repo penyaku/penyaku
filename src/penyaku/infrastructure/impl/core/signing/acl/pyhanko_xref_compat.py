@@ -28,8 +28,6 @@ from collections.abc import Iterator
 from pyhanko.pdf_utils import xref as _xref
 from pyhanko.pdf_utils.xref import XRefEntry, XRefType
 
-_INSTALLED = "_penyaku_xref_compat"
-
 
 def _is_benign_free_head(entry: XRefEntry) -> bool:
     """The object-0 free-list head whose next-generation sentinel exceeds 0xFFFF."""
