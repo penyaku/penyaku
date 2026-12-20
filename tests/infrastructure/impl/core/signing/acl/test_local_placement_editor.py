@@ -492,10 +492,14 @@ _PAGE_SCENARIO = """
   const signature = document.getElementById("signature");
   const handle = document.getElementById("handle");
   const readout = () => ["x", "y", "width", "height"].map((name) => Number(document.getElementById(name).textContent));
+  const moves = [];  // the readout after every pointermove, in order
   // One drag: pointerdown, one pointermove per [dx, dy] of the path (CSS pixels), pointerup.
   const drag = (element, path) => {
     element.fire("pointerdown", { clientX: 500, clientY: 500 });
-    for (const [dx, dy] of path) element.fire("pointermove", { clientX: 500 + dx, clientY: 500 + dy });
+    for (const [dx, dy] of path) {
+      element.fire("pointermove", { clientX: 500 + dx, clientY: 500 + dy });
+      moves.push(readout());
+    }
     const [dx, dy] = path[path.length - 1];
     element.fire("pointerup", { clientX: 500 + dx, clientY: 500 + dy });
   };
@@ -506,7 +510,7 @@ _PAGE_SCENARIO = """
     steps.push({ action: action, readout: readout() });
   }
   await Promise.all(document.getElementById("confirm").fire("click", {}));
-  console.log(JSON.stringify({ steps: steps, sent: sent }));
+  console.log(JSON.stringify({ steps: steps, moves: moves, sent: sent }));
 })();
 """
 
@@ -523,11 +527,14 @@ def _served_page(start_editor, **options) -> str:
     return html.decode()
 
 
+_JS_ENGINES = (("node", ()), ("bun", ()), ("deno", ("run",)))
+
+
 def _run_js(tmp_path, *sources: str) -> dict:
     """Run the sources in the first JavaScript engine on PATH and return the JSON object they print."""
-    engine = next(([name, *prefix] for name, prefix in (("node", ()), ("bun", ()), ("deno", ("run",))) if shutil.which(name)), None)
+    engine = next(([name, *prefix] for name, prefix in _JS_ENGINES if shutil.which(name)), None)
     if engine is None:
-        pytest.skip("no JavaScript engine on PATH (node, bun or deno): the page's own logic was not run")
+        pytest.skip(f"no JavaScript engine available: {', '.join(name for name, _ in _JS_ENGINES)} all missing; the page's own logic was not run")
     script = tmp_path / "page.js"
     script.write_text("\n".join(sources), encoding="utf-8")
     completed = subprocess.run([*engine, str(script)], capture_output=True, text=True, timeout=60)
@@ -556,8 +563,28 @@ def test_settling_rounds_first_and_keeps_every_edge_on_the_page(start_editor, tm
         ([["drag", "signature", [[300, 0], [900, 0], [20000, 0]]]], {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)}),
         ([["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["key", "ArrowRight", True], ["key", "ArrowRight", True]], {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)}),
         ([["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[30.04, 20], [300, 200], [20000, 20000]]]], {595: (0, 0, 595, 297.5), 595.276: (0, 0, 595.276, 297.6)}),
+        # An edge the rectangle already touches leaves no room to grow: an outward drag changes nothing, an inward one still shrinks.
+        (
+            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]]]],
+            {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)},
+        ),
+        (
+            [["drag", "signature", [[0, 300], [0, 900], [0, 20000]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]]]],
+            {595: (100, 742, 200, 100), 595.276: (100, 741.89, 200, 100)},
+        ),
+        (
+            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -28.74], [200, 100]]]],
+            {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)},
+        ),
     ],
-    ids=["dragged against the right edge", "pushed past the right edge with Shift + ArrowRight", "dragged to the corner and resized to the page width"],
+    ids=[
+        "dragged against the right edge",
+        "pushed past the right edge with Shift + ArrowRight",
+        "dragged to the corner and resized to the page width",
+        "resized outward at the right edge: the width stays",
+        "resized outward at the bottom edge: the height stays",
+        "shrunk at the right edge, then grown back to where it started",
+    ],
 )
 def test_the_page_confirms_what_its_readout_shows_and_the_server_accepts_it(start_editor, tmp_path, page, actions, expected):
     """The whole page script, driven without a browser: the readout is exactly what Confirm sends, and the server takes it."""
@@ -578,3 +605,26 @@ def test_the_page_confirms_what_its_readout_shows_and_the_server_accepts_it(star
     assert result["steps"][-1]["readout"] == [sent[name] for name in ("x", "y", "width", "height")]
     assert post(http, url + "confirm", sent) == (200, {"ok": True, **sent})
     assert running.finish()["placement"] == SignaturePlacement(2, *expected[page[0]])
+
+
+@pytest.mark.parametrize("page", [(595, 842), (595.276, 841.89)], ids=["595 x 842 pt", "595.276 x 841.89 pt"])
+def test_a_handle_drag_at_an_edge_shrinks_on_request_and_grows_back_no_further_than_it_started(start_editor, tmp_path, page):
+    """Inward it still shrinks (about 50 pt for this drag); outward again it returns to the width the drag began with, not beyond."""
+    right = {595: 395, 595.276: 395.276}[page[0]]  # the page's own value at the edge (tidied), as Confirm sends it
+    # Shrunk, the rectangle no longer touches the edge, so x is shown rounded like any other value.
+    shrunk = [{595: 395, 595.276: 395.3}[page[0]], 100, 150, 75]
+    actions = [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -28.74], [200, 100]]]]
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, *page)))
+    status, _, html = get(http, url)
+    assert status == 200
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
+    )
+    assert result["moves"][-2:] == [shrunk, [right, 100, 200, 100]]
+    assert post(http, url + "confirm", result["sent"]["body"]) == (200, {"ok": True, **result["sent"]["body"]})
+    running.finish()
