@@ -1,40 +1,40 @@
-# ADR 0007：随包字体与许可
+# ADR 0007: Bundled fonts and licences
 
-- 状态：已采纳（2026-12-20）
+- Status: adopted (2026-12-20)
 
-## 决策
+## Decision
 
-随包分发 6 个 SIL OFL 1.1 字体（可商用），放在 `src/penyaku/assets/fonts/<family>/`，每个目录附该字体的 `OFL.txt`；hatchling 把 `penyaku` 包目录下所有文件打进 wheel（`tests/e2e/test_generate_e2e.py::test_wheel_contains_the_font_assets` 检查 wheel 内容）。字体文件原样取自 Google Fonts 仓库 `ofl/` 目录，未做子集化或修改。
+Six SIL OFL 1.1 fonts (free for commercial use) are distributed with the package under `src/penyaku/assets/fonts/<family>/`, each directory carrying that font's `OFL.txt`; hatchling packs every file under the `penyaku` package directory into the wheel (`tests/e2e/test_generate_e2e.py::test_wheel_contains_the_font_assets` checks the wheel contents). The font files are taken unmodified from the `ofl/` directory of the Google Fonts repository, without subsetting or other changes.
 
-| 字体 | 文件 | 大小 | 用途 | 覆盖 |
+| Font | File | Size | Used for | Coverage |
 |---|---|---|---|---|
-| Zhi Mang Xing（志莽行书） | `ZhiMangXing-Regular.ttf` | 4.06 MB | `chinese-running` CJK；`english-calligraphy` CJK | GB2312 全部 6763 汉字、ASCII 95/95、常用中文标点 23/24 |
-| Long Cang（龙藏体） | `LongCang-Regular.ttf` | 5.16 MB | `chinese-freehand` CJK；`english-cursive`/`casual-scrawl` CJK | 同上 |
-| Great Vibes | `GreatVibes-Regular.ttf` | 0.46 MB | `english-calligraphy` 拉丁 | ASCII、拉丁扩展 |
-| Dancing Script（可变字重） | `DancingScript[wght].ttf` | 0.13 MB | `english-cursive` 拉丁；`chinese-running` 拉丁 | ASCII、拉丁扩展 |
-| Caveat（可变字重） | `Caveat[wght].ttf` | 0.40 MB | `chinese-freehand`/`casual-scrawl` 拉丁 | ASCII、拉丁扩展 |
-| ZCOOL XiaoWei（站酷小薇） | `ZCOOLXiaoWei-Regular.ttf` | 6.31 MB | `business-clean` 中英；全风格最终回退 | GB2312 全部、ASCII、常用中文标点 |
+| Zhi Mang Xing (志莽行书) | `ZhiMangXing-Regular.ttf` | 4.06 MB | `chinese-running` CJK; `english-calligraphy` CJK | all 6763 GB2312 hanzi, ASCII 95/95, common Chinese punctuation 23/24 |
+| Long Cang (龙藏体) | `LongCang-Regular.ttf` | 5.16 MB | `chinese-freehand` CJK; `english-cursive`/`casual-scrawl` CJK | same as above |
+| Great Vibes | `GreatVibes-Regular.ttf` | 0.46 MB | `english-calligraphy` Latin | ASCII, Latin Extended |
+| Dancing Script (variable weight) | `DancingScript[wght].ttf` | 0.13 MB | `english-cursive` Latin; `chinese-running` Latin | ASCII, Latin Extended |
+| Caveat (variable weight) | `Caveat[wght].ttf` | 0.40 MB | `chinese-freehand`/`casual-scrawl` Latin | ASCII, Latin Extended |
+| ZCOOL XiaoWei (站酷小薇) | `ZCOOLXiaoWei-Regular.ttf` | 6.31 MB | `business-clean` Chinese and English; final fallback for every style | all of GB2312, ASCII, common Chinese punctuation |
 
-合计约 16.5 MB，低于 30 MB 上限；wheel 中字体约压缩一半。
+About 16.5 MB in total, below the 30 MB limit; inside the wheel the fonts compress to about half.
 
-## 为什么是这六个
+## Why these six
 
-- 任务书建议的志莽行书/龙藏体 + Great Vibes/Dancing Script/Caveat 覆盖中文行书、中文随性、英文花体、英文连笔、英文随性五类，且都是 Google Fonts `ofl/` 下可直接获取的 OFL 字体。
-- 简约商务需要在同一字体内同时给出干净的中英字形：`Noto Sans SC` 可变字体 17.8 MB 会让总量接近 28 MB；`ZCOOL XiaoWei`（任务书亦列出）6.3 MB 覆盖 GB2312 全集并带 ASCII，同时充当全风格最终回退字体，总量更可控。实测 Pillow 可正常加载，渲染清晰。
-- 可变字体按默认实例（Regular）使用，Pillow `ImageFont.truetype` 直接支持；fontTools 对可变字体与 TTC（`fontNumber=0`）均可读 cmap。
+- The fonts suggested by the task brief, Zhi Mang Xing / Long Cang + Great Vibes / Dancing Script / Caveat, cover five kinds — Chinese running script, casual Chinese, English calligraphy, English cursive and casual English — and all are OFL fonts directly available under Google Fonts `ofl/`.
+- The clean business style needs one font that provides clean Chinese and Latin glyphs at the same time: the `Noto Sans SC` variable font (17.8 MB) would push the total close to 28 MB; `ZCOOL XiaoWei` (also listed in the task brief, 6.3 MB) covers all of GB2312 and brings ASCII, and at the same time serves as the final fallback font for every style, which keeps the total better under control. Pillow was measured to load it and render it clearly.
+- The variable fonts are used at their default instance (Regular), which Pillow's `ImageFont.truetype` supports directly; fontTools reads the cmap of both variable fonts and TTC files (`fontNumber=0`).
 
-## 体积与安装
+## Size and installation
 
-- 字体是 wheel 体积的主要来源；不做子集化以避免 OFL 下的修改/重命名问题，也保证 GB2312 级覆盖。
-- `importlib.resources.files("penyaku.assets")` 定位字体，兼容 zip 安装；`font_library.BUNDLED_FONTS` 是唯一的字体清单来源，README 风格表、`--list-styles`、`THIRD_PARTY_LICENSES.md` 与测试都从它派生或校验。
+- The fonts are the main source of the wheel size; they are not subsetted, to avoid the modification/renaming issues under the OFL and to guarantee GB2312-level coverage.
+- `importlib.resources.files("penyaku.assets")` locates the fonts and is compatible with zip installs; `font_library.BUNDLED_FONTS` is the single source of the font list, from which the README style table, `--list-styles`, `THIRD_PARTY_LICENSES.md` and the tests are derived or against which they are validated.
 
-## 许可登记
+## Licence registration
 
-每个字体的来源 URL、许可证（SPDX `OFL-1.1`）、版权声明见 `THIRD_PARTY_LICENSES.md` §3。Dancing Script 的 OFL 声明了 Reserved Font Name，本项目原样再分发、不修改、不单独售卖，符合 OFL 1.1。
+The source URL, the licence (SPDX `OFL-1.1`) and the copyright notice of every font are in `THIRD_PARTY_LICENSES.md` §3. The OFL of Dancing Script declares a Reserved Font Name; this project redistributes it unmodified, does not modify it and does not sell it on its own, complying with OFL 1.1.
 
-## 备选与排除
+## Alternatives and exclusions
 
-- `Noto Sans SC`：体积过大（17.8 MB），作为回退字体收益有限。
-- `LXGW WenKai`、`Inter`：Google Fonts 仓库路径不稳定（本次探测 404），未采用。
-- Make Me a Hanzi / Arphic：许可非宽松且任务书要求不要擅自引入，未使用。
-- 任何授权不明的字体一律不带入。
+- `Noto Sans SC`: too large (17.8 MB) for the limited benefit as a fallback font.
+- `LXGW WenKai`, `Inter`: the paths in the Google Fonts repository were not stable (404 during this probe); not adopted.
+- Make Me a Hanzi / Arphic: not permissively licensed, and the task brief asks not to introduce it on our own initiative; not used.
+- Any font with an unclear licence is not brought in at all.

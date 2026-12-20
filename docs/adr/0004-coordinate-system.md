@@ -1,22 +1,22 @@
-# ADR 0004：坐标系契约与旋转/CropBox 映射
+# ADR 0004: Coordinate system contract and rotation/CropBox mapping
 
-- 状态：已采纳（2026-12-20）
+- Status: adopted (2026-12-20)
 
-## 决策
+## Decision
 
-所有工具（CLI、GUI、文档）只用一种坐标表达：
+Every tool (CLI, GUI, documentation) uses a single way of expressing coordinates:
 
-- 页码 **1-based**；原点是**用户看到的页面左上角**（先应用 `/CropBox`，再应用 `/Rotate`）；单位 **pt**；X 向右、Y 向下；`(x, y)` 是矩形左上角，`width/height` 向右/向下；矩形必须完全落在可见页面内（可贴边，容差 1e-6）。
-- 图片按矩形**拉伸填满**，不保持纵横比；比例由 GUI 计算。
+- Page numbers are **1-based**; the origin is the **top-left corner of the page as the user sees it** (the `/CropBox` is applied first, then the `/Rotate`); the unit is **pt**; X points right, Y down; `(x, y)` is the top-left corner of the rectangle and `width/height` extend right/down; the rectangle must lie entirely inside the visible page (touching the edge is allowed, tolerance 1e-6).
+- The picture is **stretched to fill** the rectangle; the aspect ratio is not kept; the GUI computes the ratio.
 
-## 为什么
+## Why
 
-- 用户在 GUI 里看到和点选的就是显示后的页面，直接用显示坐标最不易出错；PDF 用户空间（左下原点、y 向上、未旋转）对使用者是反直觉的。
-- 「拉伸填满」让 `sign` 的行为完全可预测（GUI 把生成图的纵横比算进矩形即可）；如果 CLI 自己保持比例，用户给的矩形与实际落点就会不一致。
+- What the user sees and clicks in the GUI is the displayed page, so displayed coordinates are the least error-prone; PDF user space (origin bottom-left, y up, unrotated) is counter-intuitive for users.
+- "Stretched to fill" makes the behaviour of `sign` fully predictable (the GUI simply works the aspect ratio of the generated picture into the rectangle); if the CLI kept the ratio itself, the rectangle given by the user and the actual placement would diverge.
 
-## 数学
+## Mathematics
 
-可见框 `visible = MediaBox ∩ CropBox = [cx0, cy0, cx1, cy1]`，`W = cx1-cx0`，`H = cy1-cy0`，页面顺时针旋转 `R`。视觉 `(vx, vy)` → 裁剪框未旋转坐标：
+The visible box `visible = MediaBox ∩ CropBox = [cx0, cy0, cx1, cy1]`, `W = cx1-cx0`, `H = cy1-cy0`, and the page rotated clockwise by `R`. Visual `(vx, vy)` → unrotated crop box coordinates:
 
 | R | fx | fy |
 |---|---|---|
@@ -25,13 +25,13 @@
 | 180 | `W - vx` | `vy` |
 | 270 | `W - vy` | `H - vx` |
 
-用户空间 = `(cx0 + fx, cy0 + fy)`。推导要点：`/Rotate 90` 表示页面**顺时针**转 90°显示，所以原左下角 `(0,0)` 来到显示页左上角，显示宽高互换。实现在 `domain/signing/model/page_geometry.py`，不依赖 pypdf；`/MediaBox`、`/CropBox`、`/Rotate` 的继承由 pypdf `get_inherited` 在适配器里解析。
+User space = `(cx0 + fx, cy0 + fy)`. Key point of the derivation: `/Rotate 90` means the page is displayed turned 90° **clockwise**, so the original bottom-left corner `(0,0)` moves to the top-left corner of the displayed page and the displayed width and height swap. The implementation is in `domain/signing/model/page_geometry.py` and does not depend on pypdf; the inheritance of `/MediaBox`, `/CropBox` and `/Rotate` is resolved by pypdf's `get_inherited` in the adapter.
 
-## 外观方向
+## Appearance orientation
 
-PDF 注释外观画在页面**未旋转**的用户空间，会随页面一起转。为了让签名图在旋转页上正立，appearance form 用「图片正立、左下角为原点」的 form 空间绘制，再用 `/Matrix`（由 TL/TR/BL 三点对应解出的仿射）映射到视觉矩形对应的用户空间角点。验证：`pdftoppm -r 72` 渲染 R=0/90/180/270 与 CropBox 偏移页，蓝/绿上下各半的测试图精确落在给定矩形且不颠倒（`tests/e2e/test_sign_e2e.py`）。
+PDF annotation appearances are drawn in the page's **unrotated** user space and turn along with the page. To keep the signature picture upright on a rotated page, the appearance form is drawn in a form space where "the picture is upright, the bottom-left corner is the origin", and `/Matrix` (the affine transformation solved from the correspondence of the TL/TR/BL points) maps it to the user-space corners of the visual rectangle. Verification: `pdftoppm -r 72` renders R=0/90/180/270 and pages with a CropBox offset, and the test picture with a blue top half and a green bottom half lands exactly in the given rectangle without being turned upside down (`tests/e2e/test_sign_e2e.py`).
 
-## 后果
+## Consequences
 
-- `pdftoppm` 默认按 MediaBox 渲染；带 CropBox 的页面验证位置时要加 `-cropbox`（Viewer 显示的是 CropBox）。
-- 越界、页不存在都在领域对象里拒绝并给出可见尺寸与越界值，CLI 映射为退出码 2。
+- `pdftoppm` renders by the MediaBox by default; when verifying positions on pages with a CropBox, add `-cropbox` (the viewer displays the CropBox).
+- Out-of-bounds placements and non-existent pages are rejected inside the domain objects, which report the visible size and the offending value; the CLI maps them to exit code 2.

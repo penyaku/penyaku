@@ -1,29 +1,29 @@
-# ADR 0002：PDF 签署库（PyHanko）与签署策略
+# ADR 0002: PDF signing library (PyHanko) and signing policy
 
-- 状态：已采纳（2026-12-20）
+- Status: adopted (2026-12-20)
 
-## 决策
+## Decision
 
-- 使用 **PyHanko 0.38.x**（MIT）作为唯一的 PDF 签署实现：`IncrementalPdfFileWriter` + `PdfSigner`。
-- 子过滤默认 **`adbe.pkcs7.detached`**（`SigSeedSubFilter.ADOBE_PKCS7_DETACHED`，显式设置），`--pades` 切换为 `ETSI.CAdES.detached`（PAdES B-B 级别，无 TSA、无 DSS/VRI）。两者都被 poppler `pdfsig` 校验为 `Signature is Valid`。
-- **增量保存**：每次输出 = 输入原始字节 + 一次增量更新（`IncrementalPdfFileWriter.write` 先复制原始数据再写新对象），原有签名保持有效，输入文件不被修改。
-- 输出原子写入：临时文件 + `os.replace`，失败不留半成品；输出不得等于输入。
-- **可见外观自己实现**：PyHanko 的 stamp style 不处理页面 `/Rotate`，会把外观跟着页面转 90°。`infrastructure/.../signature_appearance.py` 用一个满足 PyHanko `BaseStampStyle` 协议（`create_stamp`）的小类 `SignatureImageStampStyle`，其 `SignatureImageStamp.as_form_xobject()` 给 form 加 `/Matrix`，把「图片正立」的 form 空间映射到视觉矩形（公式见 `docs/architecture.md` §8）。poppler 对注释 appearance 的 `/Matrix` 处理正确，`pdftoppm` 像素验证通过。
-- **图片签署**（无数字签名）：同一个 appearance form 挂到 `/Subtype /Stamp` 注释上，`writer.register_annotation`；不改页面 `/Contents`，与证书可见签的外观机制一致。
-- **凭据加载不使用 PyHanko 的 `SimpleSigner.load/load_pkcs12`**：它们吞掉异常返回 `None` 并写日志，无法区分「没给口令」和「口令错误」。`CertificateLoader` 先用 `cryptography` 校验（PEM 加密私钥缺口令 → `TypeError`；口令错误 → `ValueError`；PKCS#12 两种失败都是 `ValueError`，靠消息区分「无法反序列化」与「密码错误」），核对私钥与证书公钥一致，再把已验证的材料交给 PyHanko 的公开接口（`SimpleSigner.load_pkcs12_data`、`pyhanko.keys` 的 data loader + `SimpleCertificateStore`）。
-- 签名字段名自动取 `Signature<N>`（扫描已有 `/AcroForm /Fields`），同一文件可反复签署。
-- 加密 PDF：pypdf 检测 `is_encrypted` → `ENCRYPTED_PDF_UNSUPPORTED`，不进入签署流程。
+- **PyHanko 0.38.x** (MIT) is the only PDF signing implementation: `IncrementalPdfFileWriter` + `PdfSigner`.
+- The default subfilter is **`adbe.pkcs7.detached`** (`SigSeedSubFilter.ADOBE_PKCS7_DETACHED`, set explicitly); `--pades` switches to `ETSI.CAdES.detached` (PAdES B-B level, no TSA, no DSS/VRI). Both are verified as `Signature is Valid` by poppler's `pdfsig`.
+- **Incremental saving**: every output = the original bytes of the input + one incremental update (`IncrementalPdfFileWriter.write` copies the original data first and then writes the new objects); the existing signatures stay valid and the input file is not modified.
+- The output is written atomically: temporary file + `os.replace`, nothing half-written is left behind on failure; the output must not be the input.
+- **The visible appearance is implemented ourselves**: PyHanko's stamp style does not handle the page `/Rotate` and would turn the appearance by 90° along with the page. `infrastructure/.../signature_appearance.py` uses a small class `SignatureImageStampStyle` that satisfies PyHanko's `BaseStampStyle` protocol (`create_stamp`); its `SignatureImageStamp.as_form_xobject()` gives the form a `/Matrix` that maps the "picture upright" form space to the visual rectangle (the formula is in `docs/architecture.md` §8). poppler handles the `/Matrix` of an annotation appearance correctly, and the `pdftoppm` pixel check passes.
+- **Image signing** (no digital signature): the same appearance form is attached to a `/Subtype /Stamp` annotation with `writer.register_annotation`; the page `/Contents` is not touched, the same mechanism as the appearance of a visible certificate signature.
+- **Credentials are not loaded with PyHanko's `SimpleSigner.load/load_pkcs12`**: they swallow exceptions, return `None` and log, which makes "no passphrase given" indistinguishable from "wrong passphrase". `CertificateLoader` validates first with `cryptography` (an encrypted PEM private key without a passphrase → `TypeError`; a wrong passphrase → `ValueError`; both PKCS#12 failures are `ValueError`, told apart by the message "cannot be deserialised" versus "wrong password"), checks that the private key matches the certificate's public key, and then hands the verified material to PyHanko's public interfaces (`SimpleSigner.load_pkcs12_data`, the data loaders of `pyhanko.keys` + `SimpleCertificateStore`).
+- The signature field name is taken automatically as `Signature<N>` (scanning the existing `/AcroForm /Fields`), so the same file can be signed repeatedly.
+- Encrypted PDFs: pypdf detects `is_encrypted` → `ENCRYPTED_PDF_UNSUPPORTED`; the signing flow is never entered.
 
-## 明确排除
+## Explicitly excluded
 
-| 库 | 许可 | 排除原因 |
+| Library | Licence | Reason for exclusion |
 |---|---|---|
 | PyMuPDF | AGPL-3.0 | copyleft |
-| iText（Java/.NET） | AGPL / 商业 | copyleft 或商业 |
-| pikepdf（qpdf） | MPL-2.0 | copyleft（任务书明确排除） |
-| endesive | MIT | 备选；coordinator 已 spike PyHanko，功能覆盖更完整（外观、多签、PAdES、字段管理） |
+| iText (Java/.NET) | AGPL / commercial | copyleft or commercial |
+| pikepdf (qpdf) | MPL-2.0 | copyleft (explicitly excluded by the task brief) |
+| endesive | MIT | the alternative; the coordinator had already spiked PyHanko, whose functional coverage is more complete (appearance, multiple signatures, PAdES, field management) |
 
-## 后果
+## Consequences
 
-- 独立校验：poppler `pdfsig` 显示两个签名均 `Signature is Valid`（自签测试根 CA 显示 `Certificate issuer isn't Trusted`，预期）；`openssl cms -verify` 对 ByteRange 拼接内容校验成功。
-- PyHanko 内部模块布局随版本变化（0.38 把 signers 拆成子包），适配器把版本相关 import 收敛在 `pdf_signer.py`、`certificate_loader.py`、`signature_appearance.py` 三处。
+- Independent verification: poppler `pdfsig` shows both signatures as `Signature is Valid` (the self-signed test root CA shows `Certificate issuer isn't Trusted`, as expected); `openssl cms -verify` succeeds on the content assembled from the ByteRange.
+- PyHanko's internal module layout changes between versions (0.38 split the signers into a subpackage); the adapter confines the version-specific imports to three places: `pdf_signer.py`, `certificate_loader.py` and `signature_appearance.py`.
