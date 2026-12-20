@@ -16,11 +16,17 @@ from penyaku.domain.artwork.model.generated_artwork import ArtworkImage
 from penyaku.domain.conversion.application.param.convert_to_pdf_param import (
     ConvertedPdf,
 )
+from penyaku.domain.signing.application.param.preview_signature_placement_param import (
+    ChosenPlacement,
+    SignaturePreview,
+)
 from penyaku.domain.signing.application.param.sign_pdf_param import SignedPdf
+from penyaku.domain.signing.model.render_scale import RenderScale
+from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureKind
 from penyaku.gateway.cli.error_mapper import Failure, map_failure
 from penyaku.gateway.cli.parser import CliUsageError
-from penyaku.gateway.cli.presenter import Presenter
+from penyaku.gateway.cli.presenter import Presenter, sign_arguments
 
 
 def test_human_sign_output_is_just_the_path_on_stdout(capsys):
@@ -156,3 +162,91 @@ def test_top_level_failures_have_no_command(capsys):
     captured = capsys.readouterr()
     assert json.loads(captured.out)["command"] is None
     assert captured.err.startswith("penyaku: error:")
+
+
+def test_human_preview_output_is_the_png_path_and_the_rectangle_on_stderr(capsys):
+    Presenter().present_signature_preview(
+        SignaturePreview(
+            source=Path("/in.pdf"), output=Path("/preview.png"), page=2, page_count=3,
+            placement=SignaturePlacement(2, 100, 50.5, 200, 100), page_width=595.0, page_height=842.0,
+            image_width=1190, image_height=1684, scale=RenderScale(2), grid=True,
+        ),
+        json_mode=False,
+    )
+    captured = capsys.readouterr()
+    assert captured.out == "/preview.png\n"
+    assert captured.err == (
+        "preview of the image signature on page 2 of 3, (x=100, y=50.5, width=200, height=100 pt) -> /preview.png\n"
+    )
+
+
+def test_json_preview_output_has_the_documented_schema(capsys):
+    Presenter().present_signature_preview(
+        SignaturePreview(
+            source=Path("/in.pdf"), output=Path("/preview.png"), page=2, page_count=3,
+            placement=SignaturePlacement(2, 100, 50.5, 200, 100), page_width=595.0, page_height=842.0,
+            image_width=1190, image_height=1684, scale=RenderScale(2), grid=False,
+        ),
+        json_mode=True,
+    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "ok": True,
+        "command": "preview",
+        "input": "/in.pdf",
+        "page": 2,
+        "pageCount": 3,
+        "output": "/preview.png",
+        "imageWidth": 1190,
+        "imageHeight": 1684,
+        "pageWidth": 595.0,
+        "pageHeight": 842.0,
+        "x": 100.0,
+        "y": 50.5,
+        "width": 200.0,
+        "height": 100.0,
+        "scale": 2.0,
+        "grid": False,
+    }
+
+
+def test_json_chosen_placement_output(capsys):
+    Presenter().present_chosen_placement(
+        ChosenPlacement(source=Path("/in.pdf"), page=3, page_count=3, placement=SignaturePlacement(3, 120.5, 240, 150, 60)),
+        json_mode=True,
+    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "ok": True, "command": "preview", "input": "/in.pdf", "page": 3, "pageCount": 3,
+        "x": 120.5, "y": 240.0, "width": 150.0, "height": 60.0,
+    }
+
+
+def test_human_chosen_placement_is_a_line_of_sign_arguments(capsys):
+    Presenter().present_chosen_placement(
+        ChosenPlacement(source=Path("/in.pdf"), page=3, page_count=3, placement=SignaturePlacement(3, 120.5, 240, 150, 60)),
+        json_mode=False,
+    )
+    captured = capsys.readouterr()
+    assert captured.out == "--page 3 --x 120.5 --y 240 --width 150 --height 60\n"
+    assert "confirmed on page 3 of 3: (x=120.5, y=240, width=150, height=60 pt)\n" in captured.err
+
+
+def test_present_preview_dispatches_by_result_type(capsys):
+    chosen = ChosenPlacement(source=Path("/in.pdf"), page=3, page_count=3, placement=SignaturePlacement(3, 120.5, 240, 150, 60))
+    Presenter().present_preview(chosen, json_mode=True)
+    assert json.loads(capsys.readouterr().out)["x"] == 120.5
+    preview = SignaturePreview(
+        source=Path("/in.pdf"), output=Path("/preview.png"), page=2, page_count=3,
+        placement=SignaturePlacement(2, 100, 50.5, 200, 100), page_width=595.0, page_height=842.0,
+        image_width=1190, image_height=1684, scale=RenderScale(2), grid=False,
+    )
+    Presenter().present_preview(preview, json_mode=False)
+    assert capsys.readouterr().out == "/preview.png\n"
+
+
+def test_sign_arguments_print_numbers_exactly_without_trailing_zeros():
+    assert sign_arguments(3, SignaturePlacement(3, 120.5, 240, 150, 60)) == "--page 3 --x 120.5 --y 240 --width 150 --height 60"
+    assert sign_arguments(1, SignaturePlacement(1, 123.4567, 0.1, 2, 3)) == "--page 1 --x 123.4567 --y 0.1 --width 2 --height 3"

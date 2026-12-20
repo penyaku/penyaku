@@ -4,13 +4,15 @@
 
 > 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
 
-e-signature 的命令行核心，共三项功能：**签署 PDF**（图片签 / 证书签）、**Office 转 PDF**、**生成艺术签名图**。三条命令都遵循同一套约定：结果走 stdout、人类可读状态与错误走 stderr、`--json` 输出单个 JSON 对象、退出码稳定。GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
+e-signature 的命令行核心，共四项功能：**签署 PDF**（图片签 / 证书签）、**预览签名落点**（给 Agent 看的合成图，或让人拖动签名的本地页面）、**Office 转 PDF**、**生成艺术签名图**。四条命令都遵循同一套约定：结果走 stdout、人类可读状态与错误走 stderr、`--json` 输出单个 JSON 对象、退出码稳定。GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
 
 典型流程：
 
 ```sh
 penyaku generate "张伟" --seed 2024 --out-dir ./sig
 penyaku convert contract.docx
+penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 1 --x 400 --y 700 --width 150 --height 60 --grid -o preview.png
 penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
     --page 1 --x 400 --y 700 --width 150 --height 60
 penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
@@ -18,11 +20,12 @@ penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 
 1. 生成签名图（透明 PNG）。
 2. （可选）Office → PDF。
-3. 把签名图贴到 PDF 的指定位置。
-4. （可选）加数字签名。
+3. 签署前先确认签名图落在哪里：`preview` 生成合成图给 Agent 看，`preview --ui` 打开本地页面让人把签名图拖到位置上并得到最终参数。
+4. 把签名图贴到 PDF 的指定位置。
+5. （可选）加数字签名。
 
-- Python 3.12，`uv` 管理。PyHanko 签署，pypdf 读取，Pillow + 随包 OFL 字体渲染签名图，LibreOffice 转换。
-- 纯本地离线运行，无网络请求；`generate` 对同一 seed 字节级可复现。
+- Python 3.12，`uv` 管理。PyHanko 签署，pypdf 读取，PDFium（pypdfium2）为 `preview` 栅格化页面，Pillow + 随包 OFL 字体渲染签名图，LibreOffice 转换。
+- 纯本地离线运行，无网络请求（`preview --ui` 的页面只由 `127.0.0.1` 提供，不从外部加载任何东西）；`generate` 对同一 seed 字节级可复现。
 - 许可：MIT（本项目）。依赖与字体许可见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
 
 ## 安装与验证
@@ -42,7 +45,7 @@ uv build
 - `make verify`：`uv sync --locked` + `pytest` + `uv build`，一条命令验证全部。需要 LibreOffice、poppler 或 OpenSSL 的 e2e 用例在缺少对应工具时 skip。
 - `uv build`（也是 `make verify` 的最后一步）：wheel + sdist 到 `dist/`。
 
-`convert` 需要本机安装 LibreOffice（`soffice`）；`sign`/`generate` 不需要任何外部程序。
+`convert` 需要本机安装 LibreOffice（`soffice`）；`sign`/`preview`/`generate` 不需要任何外部程序。
 
 ## 命令
 
@@ -52,14 +55,14 @@ uv build
 
 ```console
 $ penyaku --version
-penyaku 0.1.0
+penyaku 0.2.0
 ```
 
 ```console
 $ penyaku --help
 usage: penyaku [-h] [--json] [--version] COMMAND ...
 
-Penyaku: sign PDFs (image or certificate), convert Office documents to PDF and generate signature artwork. Errors go to stderr, results to stdout.
+Penyaku: sign PDFs (image or certificate), preview where a signature goes, convert Office documents to PDF and generate signature artwork. Errors go to stderr, results to stdout.
 
 positional arguments:
   COMMAND
@@ -67,6 +70,8 @@ positional arguments:
     convert   convert an Office document to PDF with LibreOffice
     generate  generate signature artwork (artistic signature pictures) from a
               name
+    preview   preview where a signature image lands: a composite picture, or a
+              local page to move it
 
 options:
   -h, --help  show this help message and exit
@@ -77,11 +82,13 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 `--json` 放在子命令前后均可：`penyaku --json sign …` 与 `penyaku sign --json …` 等价。
@@ -172,11 +179,13 @@ output:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 三种签署方式：
@@ -187,7 +196,7 @@ exit codes:
 | 可见证书签署 | 证书 + `--image` + 位置 | 数字签名 + 在矩形显示签名图 |
 | 不可见证书签署 | 证书，无图/无位置（`--invisible` 可选） | 只有数字签名 |
 
-- 输出：`-o/--output`，默认 `<INPUT stem>.signed.pdf`（同目录）；**不得等于输入**（`OUTPUT_EQUALS_INPUT`）。写入是原子的（临时文件 + rename），输入永不修改；输出 = 输入字节 + 一次增量更新，已有签名保持有效。
+- 输出：`-o/--output`，默认 `<INPUT stem>.signed.pdf`（同目录）；**不得等于输入，也不得是 `--image` 文件**（`OUTPUT_EQUALS_INPUT`）。写入是原子的（临时文件 + rename），输入永不修改；输出 = 输入字节 + 一次增量更新，已有签名保持有效。
 - 证书二选一：`--pkcs12` 指向 `.p12` 或 `.pfx` 文件，或 `--cert chain.pem --key key.pem`（PEM，叶子在前；私钥可加密）。
 - 签名字典元数据：`--name`、`--location`、`--reason`、`--contact-info`。
 - `--pades`：用 `ETSI.CAdES.detached` 子过滤（PAdES），默认 `adbe.pkcs7.detached`。
@@ -248,11 +257,13 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 - 支持扩展名（大小写不敏感）：`.docx .xlsx .pptx .doc .xls .ppt`；输出默认 `<INPUT stem>.pdf`，不得等于输入，原子写入。
@@ -332,11 +343,13 @@ limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 | 选项 | 说明 |
@@ -429,12 +442,183 @@ penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" 
 - 字形解析顺序：`--font` 用户字体 → 风格对应脚本的主字体 → 风格另一字体 → 其余内置字体。主字体缺、回退字体有的字符正常渲染，并写入 JSON 的 `missingGlyphs`（字符）与 `fallbackFonts`（字体），stderr 同时给警告；**绝不画方框**。
 - 所有字体都没有的字符（例如生僻字 `龘`）→ `MISSING_GLYPH`，不生成任何文件。
 
+### `penyaku preview` — 预览签名落点
+
+```console
+$ penyaku preview --help
+usage: penyaku preview [-h] [--json] [-o PATH] --image PATH [--scale N]
+                       [--grid] [--ui] --page N [--x PT] [--y PT] [--width PT]
+                       [--height PT] [--host ADDR] [--port N]
+                       [--timeout SECONDS] [--no-open]
+                       INPUT
+
+Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height (INPUT itself is never modified).
+
+positional arguments:
+  INPUT                 PDF document to preview (INPUT itself is never
+                        modified)
+
+options:
+  -h, --help            show this help message and exit
+  --json                print the result (or the failure) as a single JSON
+                        object on stdout
+  -o PATH, --output PATH
+                        output PNG of the composite (default: <INPUT
+                        stem>.preview.png next to INPUT); must not be INPUT or
+                        --image; not with --ui
+  --image PATH          PNG (transparency supported) or JPEG drawn in the
+                        rectangle, stretched to fill it
+  --scale N             pixels per point, > 0 and at most 8 (default: 2.0 =
+                        144 dpi, an A4 page becomes 1190 x 1684 px)
+  --grid                overlay a light coordinate grid labelled in points and
+                        the outline of the rectangle
+  --ui                  interactive mode: a local web page to move the
+                        signature, instead of writing the composite
+
+placement:
+  signature rectangle: required without --ui, the starting rectangle with it
+
+  --page N              1-based page number to show
+  --x PT                left edge, points from the visible page's left
+                        (default with --ui: centred)
+  --y PT                top edge, points from the visible page's top (default
+                        with --ui: centred)
+  --width PT            rectangle width in points (> 0; default with --ui:
+                        150, shrunk to fit the page)
+  --height PT           rectangle height in points (> 0; default with --ui:
+                        --width times the image's height/width)
+
+ui:
+  interactive mode (--ui)
+
+  --host ADDR           address to serve the page on (default: 127.0.0.1; any
+                        other address requires a token in the URL)
+  --port N              TCP port to serve the page on (default: a free port
+                        chosen by the operating system)
+  --timeout SECONDS     seconds to wait for the position to be confirmed or
+                        cancelled (> 0; default: no limit)
+  --no-open             do not open the page in a browser; just print the URL
+
+coordinate system (the same for every tool in this product):
+  page numbers are 1-based: --page 1 is the first page.
+  the origin is the top-left corner of the page as it is displayed: the CropBox
+  is applied first, then the page /Rotate.
+  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
+  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
+  right and down and must be > 0.
+  the rectangle must lie entirely inside the visible page (touching the edge is fine).
+  the image is stretched to fill the rectangle; the aspect ratio is not kept
+  (the caller computes it).
+  on rotated or cropped pages the image is still drawn upright at the requested
+  visual position.
+
+how the composite is made (the default mode):
+  the signature image is stamped onto a temporary copy of INPUT exactly as
+  'penyaku sign --image' stamps it (same placement rules, CropBox and /Rotate
+  applied, stretched to fill the rectangle) and that page is rendered as a
+  viewer displays it, --scale pixels per point: the picture shows what sign
+  will produce. INPUT is never modified; the PNG is written atomically.
+
+interactive mode (--ui):
+  serves one self-contained page on a local web server (standard library
+  only, no network request) and blocks until the position is confirmed or
+  cancelled. The URL is printed on stderr, one line, even with --json. The
+  page shows the rendered page with the signature as a draggable element:
+  drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift 10
+  pt), resize it by its bottom-right corner (aspect ratio kept); x, y, width
+  and height in points are shown live.
+  confirm: the rectangle is checked with the rule of sign (entirely on the
+           visible page) and printed on stdout, as arguments for
+           'penyaku sign --image' or as JSON with --json.
+  cancel:  nothing is placed; exit code 130 (Ctrl-C does the same).
+  --timeout ends the wait with PREVIEW_TIMEOUT; otherwise the CLI waits as
+  long as it takes. A browser is opened when a desktop is available
+  (--no-open skips it; not finding one is not an error, the URL is printed).
+  security: bound to 127.0.0.1 by default. With any other --host the URL
+  carries a random token generated for this run and requests without it are
+  refused (403).
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input, invalid scale or timeout)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
+  1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
+```
+
+两种模式，同一套坐标系。`preview` 永不修改 INPUT，也从不签名。
+
+- **合成图（默认模式）**：签名图通过 `sign --image` 的同一段代码贴到 INPUT 的临时副本上（同样的落点规则，先 CropBox 再 `/Rotate`，拉伸填满矩形），再把这一页按阅读器显示的样子栅格化。因此图片展示的就是 `sign` 将要产生的结果；e2e 测试在普通页、旋转页和带 CropBox 的页上，把它与 poppler 对已签署 PDF 的渲染逐像素比对。加 `--grid` 时在页面上叠加浅色坐标网格（按 pt 标注，原点在左上，即上文契约的坐标）和矩形轮廓，可以直接从图上读出坐标。
+- **交互模式（`--ui`）**：CLI 自己（仅标准库）在本地提供的一个网页。页面显示渲染后的签署页，签名图作为可拖拽元素放在上面：鼠标或触摸拖动，方向键微调（1 pt，Shift + 方向键 10 pt），拖右下角缩放（保持纵横比）；实时显示 x、y、width、height（pt）。**确认**用 `sign` 的规则校验矩形（必须完全在可见页内）并输出位置；**取消**则什么都不放。CLI 阻塞到二者之一发生。URL 单独一行打到 stderr，`--json` 下也是如此；有桌面环境时自动打开浏览器（`--no-open` 跳过；找不到浏览器不算错误）。
+
+| 选项 | 含义 |
+|---|---|
+| `--page N` | 必填：要显示的页，从 1 起 |
+| `--image PATH` | 必填：PNG 或 JPEG 签名图，即 `sign` 将使用的文件 |
+| `-o/--output PATH` | 仅合成图模式：输出 PNG，默认 `<INPUT stem>.preview.png`（与 INPUT 同目录）；不得是 INPUT 或 `--image` 文件；原子写入 |
+| `--x`、`--y`、`--width`、`--height` | 矩形（pt）。不带 `--ui` 时四个都必须给；带 `--ui` 时可选（四个一起给或都不给）：都不给表示居中，`--width` 为 150 pt，`--height` 按签名图的比例，页面较小时整体缩小以放下 |
+| `--scale N` | 每 pt 的像素数，> 0 且不超过 8（默认 2 = 144 dpi；A4 页为 1190 × 1684 px）：合成图的尺寸，也是 `--ui` 页面图的尺寸 |
+| `--grid` | 仅合成图模式：叠加浅色坐标网格（按 pt 标注）和矩形轮廓 |
+| `--ui` | 交互模式，代替合成图；不能与 `-o/--output`、`--grid` 同用 |
+| `--host ADDR` | 仅 `--ui`：页面服务监听的地址（默认 `127.0.0.1`）。绑定其他地址时 URL 带本次运行随机生成的 token，无 token 的请求一律拒绝 |
+| `--port N` | 仅 `--ui`：TCP 端口，0–65535（默认 0：由操作系统选一个空闲端口） |
+| `--timeout SECONDS` | 仅 `--ui`：等待这么多秒后以 `PREVIEW_TIMEOUT` 放弃（> 0；默认一直等） |
+| `--no-open` | 仅 `--ui`：不打开浏览器，只打印 URL |
+
+`--json` 成功输出，合成图模式：
+
+```json
+{"ok": true, "command": "preview", "input": "/abs/in.pdf", "page": 2, "pageCount": 3, "output": "/abs/preview.png",
+ "imageWidth": 1190, "imageHeight": 1684, "pageWidth": 595.0, "pageHeight": 842.0,
+ "x": 100.0, "y": 100.0, "width": 200.0, "height": 100.0, "scale": 2.0, "grid": true}
+```
+
+`pageWidth`/`pageHeight` 是页面可见尺寸（pt），`imageWidth`/`imageHeight` 是 PNG 的像素尺寸（页面尺寸 × `scale`），`x`/`y`/`width`/`height` 是矩形（pt）：与 `sign` 收到的值相同。
+
+`--json` 成功输出，交互模式（确认之后）：
+
+```json
+{"ok": true, "command": "preview", "input": "/abs/in.pdf", "page": 3, "pageCount": 3,
+ "x": 120.5, "y": 240.0, "width": 150.0, "height": 60.0}
+```
+
+非 `--json` 时交互模式把位置输出为一行参数，可直接粘在 `penyaku sign INPUT --image PATH` 之后：
+
+```text
+--page 3 --x 120.5 --y 240 --width 150 --height 60
+```
+
+无桌面的 Agent：运行 `penyaku preview … --ui --no-open --timeout 600 --json`，把 stderr 里的 URL 转给人（或用浏览器工具打开），对方确认后从 stdout 读 JSON。
+
+页面服务只提供四样东西——页面、页面图、签名图、确认/取消接口——其余一律 404，没有目录浏览。页面是一份自包含的 HTML 文档，其 Content-Security-Policy 不允许任何外部资源和网络请求。默认只绑定 `127.0.0.1`，`Host` 头指向其他机器的请求被拒绝。绑定其他 `--host` 时，每个 URL 都带本次运行随机生成的 token（192 位），无 token 的请求一律拒绝。
+
+#### 从预览到签署
+
+```sh
+penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 3 --x 120.5 --y 240 --width 150 --height 60 --grid
+penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png --page 3 --ui
+penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 3 --x 120.5 --y 240 --width 150 --height 60
+```
+
+1. 给 Agent 的合成图，用来核对（或调整）坐标。
+2. 给人的本地页面，用来摆放签名图；它输出 `--page 3 --x 120.5 --y 240 --width 150 --height 60`。
+3. 用与预览完全相同的参数签署。
+
+## 输出、JSON 与退出码
+
+### stdout 与 stderr
 ## 输出、JSON 与退出码
 
 ### stdout 与 stderr
 
-- **stdout** 只有结果。`--json` 模式：恰好一个 JSON 对象，成功与失败皆然。非 `--json`：失败时为空；成功时是输出文件的绝对路径，`sign`/`convert` 一行，`generate` 每张图一行，便于 `out=$(penyaku sign …)`。
-- **stderr**：人类可读状态/警告/错误（含交互提示）。成功的 `--json` 运行下 stderr 为空，只有 `generate` 的回退字体警告例外。
+- **stdout** 只有结果。`--json` 模式：恰好一个 JSON 对象，成功与失败皆然。非 `--json`：失败时为空；成功时是输出文件的绝对路径，`sign`、`convert` 和 `preview` 的合成图各一行，`generate` 每张图一行，`preview --ui` 则是一行 `sign` 参数，便于 `out=$(penyaku sign …)`。
+- **stderr**：人类可读状态/警告/错误（含交互提示）。成功的 `--json` 运行下 stderr 为空，只有 `generate` 的回退字体警告和 `preview --ui` 的 URL 行例外（页面服务开始监听就打印，便于 Agent 转给人）。
 - 非 `--json` 失败时 stderr 输出 `penyaku <command>: error: <message>`，用法错误再跟一行 `(run "penyaku <command> --help" for usage)`；命令尚未确定时的失败输出 `penyaku: error: <message>`。内部错误绝不输出 traceback。
 
 ### JSON
@@ -449,6 +633,8 @@ penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" 
 | `convert` | `ok`、`command`、`input`、`output`、`pages` |
 | `generate` | `ok`、`command`、`text`、`style`、`seed`、`count`、`images` |
 | `generate --list-styles` | `ok`、`command`、`styles` |
+| `preview` | `ok`、`command`、`input`、`page`、`pageCount`、`output`、`imageWidth`、`imageHeight`、`pageWidth`、`pageHeight`、`x`、`y`、`width`、`height`、`scale`、`grid` |
+| `preview --ui` | `ok`、`command`、`input`、`page`、`pageCount`、`x`、`y`、`width`、`height` |
 
 `images` 的每个元素有 `path`、`style`、`seed`、`width`、`height`、`missingGlyphs`、`fallbackFonts`、`usedFonts`；`styles` 的每个元素有 `id`、`name`、`description`、`category`、`scripts`、`fonts`。
 
@@ -465,19 +651,21 @@ penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" 
 | 退出码 | 含义 | category | 稳定错误码 |
 |---|---|---|---|
 | `0` | 成功 | — | — |
-| `2` | 用法错误：参数组合、不支持格式、页码/坐标越界、输出等于输入、文本/选项不合法 | `usage` | `USAGE_ERROR` `INVALID_SIGNATURE_REQUEST` `INVALID_PLACEMENT` `PAGE_OUT_OF_RANGE` `PLACEMENT_OUT_OF_BOUNDS` `OUTPUT_EQUALS_INPUT` `UNSUPPORTED_FORMAT` `INVALID_TIMEOUT` `EMPTY_TEXT` `TEXT_TOO_LONG` `UNSUPPORTED_CHARACTER` `MISSING_GLYPH` `UNKNOWN_STYLE` `INVALID_COUNT` `INVALID_SEED` `INVALID_SIZE` `INVALID_PADDING` `INVALID_COLOR` `INVALID_FONT` |
+| `2` | 用法错误：参数组合、不支持格式、页码/坐标越界、输出等于输入或签名图、文本/缩放/超时不合法 | `usage` | `USAGE_ERROR` `INVALID_SIGNATURE_REQUEST` `INVALID_PLACEMENT` `PAGE_OUT_OF_RANGE` `PLACEMENT_OUT_OF_BOUNDS` `OUTPUT_EQUALS_INPUT` `UNSUPPORTED_FORMAT` `INVALID_TIMEOUT` `INVALID_SCALE` `EMPTY_TEXT` `TEXT_TOO_LONG` `UNSUPPORTED_CHARACTER` `MISSING_GLYPH` `UNKNOWN_STYLE` `INVALID_COUNT` `INVALID_SEED` `INVALID_SIZE` `INVALID_PADDING` `INVALID_COLOR` `INVALID_FONT` |
 | `3` | 输入不存在或不可读；输出路径不可写 | `input` | `INPUT_NOT_FOUND` `INPUT_UNREADABLE` `OUTPUT_UNWRITABLE` |
 | `4` | 转换失败 | `conversion` | `CONVERSION_ENGINE_NOT_FOUND` `CONVERSION_TIMEOUT` `CONVERSION_FAILED` |
-| `5` | 签署失败 | `signing` | `ENCRYPTED_PDF_UNSUPPORTED` `INVALID_PDF` `INVALID_IMAGE` `PASSPHRASE_MISSING` `CREDENTIALS_ERROR` `SIGNING_FAILED` |
+| `5` | 签署或预览失败：加密/损坏的 PDF、无效图片、证书或口令问题、页面无法渲染、预览页面无法提供服务、预览等待超时 | `signing` | `ENCRYPTED_PDF_UNSUPPORTED` `INVALID_PDF` `INVALID_IMAGE` `PASSPHRASE_MISSING` `CREDENTIALS_ERROR` `SIGNING_FAILED` `PREVIEW_FAILED` `PREVIEW_TIMEOUT` |
 | `1` | 未预期内部错误（不输出 traceback） | `internal` | `INTERNAL_ERROR` |
+| `130` | 被中断：Ctrl-C（不输出任何内容），或在 `preview --ui` 页面上点取消（报告 `PREVIEW_CANCELLED`） | `signing` | `PREVIEW_CANCELLED` |
 
-JSON 失败对象的 `category` 即第三列：`usage` / `input` / `conversion` / `signing` / `internal`。被 Ctrl-C 中断时退出码为 `130`。
+JSON 失败对象的 `category` 即第三列：`usage` / `input` / `conversion` / `signing` / `internal`。被 Ctrl-C 中断时退出码为 `130`，且不输出任何内容；在 `preview --ui` 页面上点取消同样退出 `130`，并报告 `PREVIEW_CANCELLED`。
 
 ## 已知局限
 
 - 不支持加密 PDF：检测到 `/Encrypt` 即报 `ENCRYPTED_PDF_UNSUPPORTED`，不尝试打开。
 - 无 TSA 时间戳、无 PAdES-LT/LTA、无证书吊销检查（`--pades` 仅切换子过滤）。
-- `convert` 每次只处理一个文件；无批量、无 GUI、无 server。
+- `convert` 每次只处理一个文件；无批量、无 server。唯一的 UI 是 `preview --ui` 的一次性本地页面：只在一页上摆放一张图，从不签名。
+- `preview` 只预览图片签名；证书签名的外观就是 `--image` 给的图片，落点方式相同，因此没有单独的预览。
 - 图片按矩形拉伸，不保持纵横比；可见证书签署必须提供图片（没有默认签名外观）。
 - 签名图是字体 + 扰动的手写风格渲染，不是笔迹合成/AI 生成；每个候选只有一行文字。
 - **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」。
@@ -497,8 +685,8 @@ make build
 - `make fixtures`：重新生成 `tests/fixtures`（需要 `soffice`）。
 - `make build`：wheel + sdist 到 `dist/`。
 
-- 分层与限界上下文见 [docs/architecture.md](docs/architecture.md)。决策记录在 [docs/adr/](docs/adr/)：[0001 语言与技术栈](docs/adr/0001-language-and-stack.md)、[0002 PDF 签署库](docs/adr/0002-pdf-signing-library.md)、[0003 LibreOffice 转换适配器](docs/adr/0003-libreoffice-conversion-adapter.md)、[0004 坐标系](docs/adr/0004-coordinate-system.md)、[0005 依赖许可](docs/adr/0005-dependency-licenses.md)、[0006 签名图生成](docs/adr/0006-signature-artwork-generation.md)、[0007 随包字体与许可](docs/adr/0007-fonts-and-licenses.md)。
-- 测试在根目录 `tests/`，目录镜像 `src/penyaku`；`tests/fakes/` 是按规范分类的测试替身（Fake / Spy / Stub）；`tests/e2e/` 通过子进程跑真实 CLI、PyHanko、LibreOffice，并用 poppler（`pdfsig`/`pdfinfo`/`pdftotext`/`pdftoppm`/`pdfimages`）与 `openssl cms -verify` 做独立校验。缺少平台工具时对应用例 skip，本机全部真实执行。
+- 分层与限界上下文见 [docs/architecture.md](docs/architecture.md)。决策记录在 [docs/adr/](docs/adr/)：[0001 语言与技术栈](docs/adr/0001-language-and-stack.md)、[0002 PDF 签署库](docs/adr/0002-pdf-signing-library.md)、[0003 LibreOffice 转换适配器](docs/adr/0003-libreoffice-conversion-adapter.md)、[0004 坐标系](docs/adr/0004-coordinate-system.md)、[0005 依赖许可](docs/adr/0005-dependency-licenses.md)、[0006 签名图生成](docs/adr/0006-signature-artwork-generation.md)、[0007 随包字体与许可](docs/adr/0007-fonts-and-licenses.md)、[0008 PDF 页面渲染](docs/adr/0008-pdf-page-rendering.md)。
+- 测试在根目录 `tests/`，目录镜像 `src/penyaku`；`tests/fakes/` 是按规范分类的测试替身（Fake / Spy / Stub）；`tests/e2e/` 通过子进程跑真实 CLI、PyHanko、PDFium、LibreOffice，并用 poppler（`pdfsig`/`pdfinfo`/`pdftotext`/`pdftoppm`/`pdfimages`）与 `openssl cms -verify` 做独立校验。缺少平台工具时对应用例 skip，本机全部真实执行。
 - 夹具说明见 [tests/fixtures/README.md](tests/fixtures/README.md)（所有证书/口令均为 TEST ONLY）。
 - 依赖许可审计由 `tests/test_dependency_licenses.py` 守护；依赖规则（domain 只 import 标准库等）由 `tests/domain/test_architecture_rules.py` 守护。两份 README 由 `tests/gateway/cli/test_readme_consistency.py` 与真实 CLI 核对。
 
@@ -510,7 +698,8 @@ make build
 | pypdf | 6.x | BSD-3-Clause | 读取页数/页面几何/加密检测 |
 | pillow | 12.x | MIT-CMU | PNG/JPEG 解码、签名图渲染 |
 | fonttools | 4.x | MIT | 字体 cmap 字形覆盖检查 |
+| pypdfium2 | 5.x | Apache-2.0 OR BSD-3-Clause（内置 PDFium：BSD-3-Clause） | `preview` 的页面渲染 |
 
-传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为宽松许可（MIT、Apache-2.0、BSD-3-Clause、PSF-2.0、MIT-0）；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
+传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为宽松许可（MIT、Apache-2.0、BSD-3-Clause、PSF-2.0、MIT-0）；pypdfium2 没有自己的依赖，其 glibc Linux、macOS、Windows 的 wheel 只内置 PDFium 一个二进制，musl Linux 的 wheel 另外随附 GCC 运行时库（GPL-3.0 附带 GCC Runtime Library Exception，即 GCC 编译程序的通用条款），见 [ADR 0008](docs/adr/0008-pdf-page-rendering.md)；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
 
 **LibreOffice 是外部进程，不是依赖。** `convert` 通过子进程调用用户机器上已安装的 LibreOffice 可执行文件：既不随 Penyaku 分发，也不链接进 Penyaku，因此 LibreOffice 自身的 MPL-2.0 许可不对本项目产生义务。owner 已确认对以子进程调用 LibreOffice 无异议（2026-12-20）。

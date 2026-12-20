@@ -8,12 +8,13 @@ from typing import Any
 
 from penyaku.gateway.cli.commands.convert import run_convert
 from penyaku.gateway.cli.commands.generate import run_generate
+from penyaku.gateway.cli.commands.preview import run_preview
 from penyaku.gateway.cli.commands.sign import run_sign
-from penyaku.gateway.cli.error_mapper import failure_message, map_failure
+from penyaku.gateway.cli.error_mapper import ExitStatus, failure_message, map_failure
 from penyaku.gateway.cli.parser import COMMANDS, CliUsageError, build_parser
 from penyaku.gateway.cli.presenter import Presenter
 
-INTERRUPTED = 130
+INTERRUPTED = int(ExitStatus.INTERRUPTED)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -52,10 +53,15 @@ def _generate(args: Any, presenter: Presenter, json_mode: bool) -> None:
         presenter.present_generated_artwork(outcome, json_mode)
 
 
+def _preview(args: Any, presenter: Presenter, json_mode: bool) -> None:
+    presenter.present_preview(run_preview(args), json_mode)
+
+
 _COMMANDS: dict[str, Callable[..., None]] = {
     "sign": _sign,
     "convert": _convert,
     "generate": _generate,
+    "preview": _preview,
 }
 
 

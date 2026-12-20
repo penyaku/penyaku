@@ -1,1 +1,1 @@
-"""Shared kernel of the two bounded contexts (technical error bases only)."""
+"""Shared kernel of the bounded contexts (technical error bases only)."""

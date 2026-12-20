@@ -1,4 +1,4 @@
-"""Penyaku: PDF signing, Office-to-PDF conversion and signature artwork generation."""
+"""Penyaku: PDF signing, placement preview, Office-to-PDF conversion and signature artwork generation."""
 
 from importlib.metadata import PackageNotFoundError, version
 

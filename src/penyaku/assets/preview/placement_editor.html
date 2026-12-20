@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Penyaku: place the signature</title>
+<link rel="icon" href="data:,">
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; background: #e6e9ee; color: #1d2430;
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between;
+         padding: 8px 16px; background: #ffffff; border-bottom: 1px solid #cfd5de; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
+#hint { color: #5b6472; font-size: 13px; }
+#readout { display: flex; flex-wrap: wrap; gap: 6px 14px; font-variant-numeric: tabular-nums; }
+#readout span { white-space: nowrap; }
+#readout output { font-weight: 600; display: inline-block; min-width: 4.5em; text-align: right; }
+#zoom { display: flex; gap: 6px; }
+button { font: inherit; padding: 5px 12px; border: 1px solid #aab2bf; border-radius: 6px; background: #fff;
+         color: inherit; cursor: pointer; }
+button:hover { background: #f3f5f8; }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: #1f5fbf; border-color: #1f5fbf; color: #fff; }
+button.primary:hover { background: #1a52a5; }
+main { flex: 1; overflow: auto; padding: 16px; }
+#stage { position: relative; margin: 0 auto; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+#page { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+#signature { position: absolute; display: block; touch-action: none; cursor: grab;
+             outline: 2px dashed #1f5fbf; outline-offset: 1px; }
+#signature:focus-visible { outline-style: solid; }
+#signature:active { cursor: grabbing; }
+#signature img { width: 100%; height: 100%; display: block; pointer-events: none; user-select: none;
+                 -webkit-user-drag: none; }
+#handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%;
+          background: #fff; border: 2px solid #1f5fbf; cursor: nwse-resize; touch-action: none; }
+#notice { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: min(90vw, 560px);
+          padding: 10px 16px; border-radius: 8px; background: #ffffff; border: 1px solid #cfd5de;
+          box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
+#notice.error { border-color: #c62828; color: #b71c1c; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Place the signature</h1>
+    <div id="hint">Drag the signature · arrow keys 1 pt · Shift + arrow 10 pt · drag the corner to resize</div>
+  </div>
+  <div id="readout">
+    <span>x <output id="x">0</output> pt</span>
+    <span>y <output id="y">0</output> pt</span>
+    <span>width <output id="width">0</output> pt</span>
+    <span>height <output id="height">0</output> pt</span>
+  </div>
+  <div id="zoom">
+    <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+    <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+    <button id="zoom-fit" type="button">Fit</button>
+    <button id="cancel" type="button">Cancel</button>
+    <button id="confirm" type="button" class="primary">Confirm</button>
+  </div>
+</header>
+<main id="workspace">
+  <div id="stage">
+    <img id="page" alt="The page that will be signed" draggable="false">
+    <div id="signature" tabindex="0" role="application" aria-label="Signature: drag to move, arrow keys to nudge">
+      <img id="signature-image" alt="Signature" draggable="false">
+      <div id="handle" aria-label="Resize the signature"></div>
+    </div>
+  </div>
+</main>
+<div id="notice" role="status" hidden></div>
+<script type="application/json" id="penyaku-state">__PENYAKU_STATE__</script>
+<script id="penyaku-app">
+(function () {
+  "use strict";
+  const state = JSON.parse(document.getElementById("penyaku-state").textContent);
+  const byId = (id) => document.getElementById(id);
+  const workspace = byId("workspace");
+  const stage = byId("stage");
+  const signature = byId("signature");
+  const handle = byId("handle");
+  const notice = byId("notice");
+  const outputs = { x: byId("x"), y: byId("y"), width: byId("width"), height: byId("height") };
+  byId("page").src = state.pageUrl;
+  byId("signature-image").src = state.signatureUrl;
+
+  // The placement in points of the CLI contract; the page is drawn at `zoom` CSS pixels per point.
+  let x = state.x;
+  let y = state.y;
+  let width = state.width;
+  let height = state.height;
+  let zoom = fitZoom();
+  let fitted = true;
+  let done = false;
+
+  const round = (value) => Math.round(value * 10) / 10;
+
+  function fitZoom() {
+    const free = Math.min((workspace.clientWidth - 32) / state.pageWidth, (workspace.clientHeight - 32) / state.pageHeight);
+    return Math.max(0.2, Math.min(4, free));
+  }
+
+  function clamp() {
+    x = Math.min(Math.max(0, x), Math.max(0, state.pageWidth - width));
+    y = Math.min(Math.max(0, y), Math.max(0, state.pageHeight - height));
+  }
+
+  function render() {
+    stage.style.width = state.pageWidth * zoom + "px";
+    stage.style.height = state.pageHeight * zoom + "px";
+    signature.style.left = x * zoom + "px";
+    signature.style.top = y * zoom + "px";
+    signature.style.width = width * zoom + "px";
+    signature.style.height = height * zoom + "px";
+    outputs.x.textContent = round(x).toFixed(1);
+    outputs.y.textContent = round(y).toFixed(1);
+    outputs.width.textContent = round(width).toFixed(1);
+    outputs.height.textContent = round(height).toFixed(1);
+  }
+
+  function nudge(dx, dy) {
+    x += dx;
+    y += dy;
+    clamp();
+    render();
+  }
+
+  // Resizing keeps the aspect ratio; the signature never leaves the page.
+  function resizeTo(requested) {
+    const ratio = height / width;
+    const widest = Math.max(10, Math.min(state.pageWidth - x, (state.pageHeight - y) / ratio));
+    width = Math.min(Math.max(10, requested), widest);
+    height = width * ratio;
+    clamp();
+    render();
+  }
+
+  function startDrag(event, onMove) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const origin = { px: event.clientX, py: event.clientY, x: x, y: y, width: width };
+    const move = (e) => onMove(e.clientX - origin.px, e.clientY - origin.py, origin);
+    const end = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  }
+
+  signature.addEventListener("pointerdown", (event) => {
+    if (done || event.target === handle) return;
+    signature.focus();
+    startDrag(event, (dx, dy, origin) => {
+      x = origin.x + dx / zoom;
+      y = origin.y + dy / zoom;
+      clamp();
+      render();
+    });
+  });
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (done) return;
+    startDrag(event, (dx, dy, origin) => resizeTo(origin.width + dx / zoom));
+  });
+
+  signature.addEventListener("keydown", (event) => {
+    if (done) return;
+    const step = event.shiftKey ? 10 : 1;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    nudge(moves[event.key][0], moves[event.key][1]);
+  });
+
+  byId("zoom-in").addEventListener("click", () => setZoom(Math.min(8, zoom * 1.25), false));
+  byId("zoom-out").addEventListener("click", () => setZoom(Math.max(0.1, zoom / 1.25), false));
+  byId("zoom-fit").addEventListener("click", () => setZoom(fitZoom(), true));
+  window.addEventListener("resize", () => setZoom(fitted ? fitZoom() : zoom, fitted));
+
+  function setZoom(value, fit) {
+    zoom = value;
+    fitted = fit;
+    render();
+  }
+
+  function show(text, isError) {
+    notice.textContent = text;
+    notice.className = isError ? "error" : "";
+    notice.hidden = false;
+  }
+
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error ? payload.error.message : "the server refused the request");
+    }
+  }
+
+  function lock() {
+    done = true;
+    for (const id of ["confirm", "cancel", "zoom-in", "zoom-out", "zoom-fit"]) byId(id).disabled = true;
+  }
+
+  byId("confirm").addEventListener("click", async () => {
+    if (done) return;
+    try {
+      await post(state.confirmUrl, { x: round(x), y: round(y), width: round(width), height: round(height) });
+      lock();
+      show("Position confirmed. You can close this tab.");
+    } catch (error) {
+      show("Not confirmed: " + error.message + ". The preview server may have stopped; close this tab.", true);
+    }
+  });
+
+  byId("cancel").addEventListener("click", async () => {
+    if (done) return;
+    try {
+      await post(state.cancelUrl, {});
+      lock();
+      show("Cancelled: nothing was placed. You can close this tab.");
+    } catch (error) {
+      show("Not cancelled: " + error.message + ". The preview server may have stopped; close this tab.", true);
+    }
+  });
+
+  render();
+  signature.focus();
+})();
+</script>
+</body>
+</html>

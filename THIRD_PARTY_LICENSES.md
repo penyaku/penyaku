@@ -1,8 +1,8 @@
 # 第三方许可清单（Third-Party Licenses）
 
-本文件登记 `penyaku` 运行时与开发期依赖、以及随包字体的许可证。审计方法与结论见 `docs/adr/0005-dependency-licenses.md`；审计由 `tests/test_dependency_licenses.py` 自动守护（任何非宽松许可的新依赖都会让测试失败）。
+本文件登记 `penyaku` 运行时与开发期依赖、以及随包字体的许可证。审计方法与结论见 `docs/adr/0005-dependency-licenses.md`（页面渲染依赖 pypdfium2 的理由见 `docs/adr/0008-pdf-page-rendering.md`）；审计由 `tests/test_dependency_licenses.py` 自动守护（任何非宽松许可的新依赖都会让测试失败）。
 
-规则：直接依赖与全部传递依赖必须是 MIT / Apache-2.0 / BSD / PSF 等宽松许可；**不引入 AGPL/GPL/MPL 等 copyleft**。唯一例外见下方「已知例外」。
+规则：直接依赖与全部传递依赖必须是 MIT / Apache-2.0 / BSD / PSF 等宽松许可；**不引入 AGPL/GPL/MPL 等 copyleft**。唯一例外见下方「已知例外」。（pypdfium2 的 musllinux wheel 内随附 GCC 运行时库，带 GCC Runtime Library Exception，见下方「pypdfium2 / PDFium」一节。）
 
 ## 1. 运行时依赖（随 `penyaku` 一起安装）
 
@@ -13,6 +13,7 @@
 | pyhanko | 0.38.2 | MIT | 直接依赖（PDF 签署） | 是 |
 | pypdf | 6.21.4 | BSD-3-Clause | 直接依赖（PDF 读取/夹具） | 是 |
 | pillow | 12.3.0 | MIT-CMU | 直接依赖（图片解码/渲染） | 是 |
+| pypdfium2 | 5.15.2 | Apache-2.0 OR BSD-3-Clause | 直接依赖（`preview` 页面栅格化；wheel 内置 PDFium，BSD-3-Clause） | 是 |
 | fonttools | 4.69.1 | MIT | 直接依赖（字体 cmap 覆盖检查） | 是 |
 | asn1crypto | 1.5.1 | MIT | pyhanko, pyhanko-certvalidator, oscrypto | 是 |
 | cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | pyhanko, pyhanko-certvalidator | 是 |
@@ -45,6 +46,16 @@
 - **若不接受时的替换影响**：PyHanko 没有去掉 certifi 的版本，只能更换整个签名库（Python 生态里宽松许可的替代很少，需重新 spike 并重做签署/可见外观/多签验证），或维护一个去掉 certifi 的 `pyhanko-certvalidator` 分支（MIT，允许 fork）。
 - 许可证全文与版权声明见文末「附录 A」。`tests/test_dependency_licenses.py` 把它登记为唯一允许的 copyleft 例外，其他任何非宽松依赖都会让测试失败。
 
+### pypdfium2 / PDFium：页面渲染（Apache-2.0 OR BSD-3-Clause / BSD-3-Clause）
+
+- **用途**：`penyaku preview` 把签署页栅格化成图片（合成图模式，以及交互模式页面里的页面图）。pypdfium2 是 PDFium（Chromium 的 PDF 引擎）的 ctypes 绑定，以 `py3-none-<platform>` wheel 形式发布，wheel 内自带编译好的 `libpdfium`（Linux 为 `libpdfium.so`，macOS 为 `libpdfium.dylib`，Windows 为 `pdfium.dll`）；无传递依赖，不做网络请求。
+- **许可**：pypdfium2 自身按其 `LICENSES/Apache-2.0.txt`、`LICENSES/BSD-3-Clause.txt` 与 `REUSE.toml` 为 `Apache-2.0 OR BSD-3-Clause`（二选一）；PDFium 为 BSD-3-Clause（其 LICENSE 同时附有 Apache-2.0 文本）。二者均为宽松许可。
+- **PDFium 内编译的第三方组件**：FreeType（FTL）、HarfBuzz（Old MIT）、libjpeg-turbo（IJG/BSD/zlib）、libopenjpeg、libpng、libtiff（libtiff 许可）、zlib（Zlib）、brotli（MIT）、ICU（Unicode-3.0）、lcms（MIT）、highway / abseil / simdutf（Apache-2.0）、libyuv（BSD-3-Clause）等，全部为宽松许可；它们的许可文本随 wheel 一起分发，位于 `pypdfium2-<version>.dist-info/licenses/BUILD_LICENSES/`。
+- **metadata 说明**：pypdfium2 在 PyPI metadata 里用文字描述许可（"BSD-3-Clause, Apache-2.0, dependency licenses"）而不是 SPDX 表达式，`tests/test_dependency_licenses.py` 因此把它映射为其自带许可文件所声明的 `Apache-2.0 OR BSD-3-Clause`，并断言这些许可文件确实随安装包存在。
+- **GCC 运行时**：manylinux（glibc）、macOS、Windows 的 wheel 里只有 PDFium 一个二进制，glibc 构建在运行时动态加载系统自带的 `libgcc_s.so.1`，不捆绑任何 GPL 许可的代码（已用 `readelf` 核对 5.15.2 的 wheel）。仅 `musllinux` 的 wheel 额外捆绑了改名的 `libgcc_s` 与 `libstdc++` 副本——GPL-3.0 **附带 GCC Runtime Library Exception**（所有 GCC 编译程序的通用分发条款，对仅链接它们的代码不产生义务）；该例外全文随包分发（`BUILD_LICENSES/cibw_musl/libgcc_and_libstdc++.txt`）。ICU 的许可文件提到 GPL 的部分只是 ICU 自己的 autoconf 构建脚本，不进入二进制。
+- 本项目未修改 pypdfium2 与 PDFium，按 PyPI 原样安装。PDFium 的许可文本与 pypdfium2 的版权声明见文末「附录 B」。
+
+## 2. 开发期依赖（`dependency-groups.dev`，不进入运行时）
 ## 2. 开发期依赖（`dependency-groups.dev`，不进入运行时）
 
 | 包 | 版本 | 许可 (SPDX) | 用途 |
@@ -85,6 +96,52 @@
 | poppler（`pdfsig`/`pdfinfo`/`pdftotext`/`pdftoppm`/`pdfimages`） | GPL-2.0-or-later | 仅测试期作为独立校验工具在子进程中调用，不分发、不链接。 |
 | OpenSSL | Apache-2.0 | 仅测试期用 `openssl cms -verify` 交叉校验签名。 |
 
+## 附录 B：pypdfium2 / PDFium 的许可文本与版权声明
+
+### B.1 pypdfium2（版权声明来自其源文件 SPDX 头与 REUSE.toml）
+
+```text
+SPDX-FileCopyrightText: 2026 geisserml <geisserml@gmail.com>
+SPDX-License-Identifier: Apache-2.0 OR BSD-3-Clause
+```
+
+pypdfium2 自身按 Apache License 2.0 或 BSD 3-Clause 许可（二选一）；两份许可全文见 wheel 内 `pypdfium2-<version>.dist-info/licenses/LICENSES/Apache-2.0.txt` 与 `LICENSES/BSD-3-Clause.txt`。
+
+### B.2 PDFium 的 LICENSE（原文，见 wheel 内 `licenses/BUILD_LICENSES/pdfium.txt`）
+
+```text
+// Copyright 2014 The PDFium Authors
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//    * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//    * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//    * Neither the name of Google Inc. nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+PDFium 的 LICENSE 文件在此之后附有 Apache License 2.0 的全文（`#include ./SHARED/Apache-2.0.txt`），同样随 wheel 分发。PDFium 内编译的第三方组件的许可文本见同一目录下的其余文件（`freetype.txt`、`harfbuzz.txt`、`libjpeg_turbo.*`、`libopenjpeg.txt`、`libpng.txt`、`libtiff.txt`、`zlib.txt`、`icu.txt`、`lcms.txt` 等）。
+
+## 附录 A：certifi 的许可文本与版权声明
 ## 附录 A：certifi 的许可文本与版权声明
 
 ### A.1 certifi 包内 `LICENSE`（原文）

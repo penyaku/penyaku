@@ -90,3 +90,37 @@ class PdfSigningFailedError(SigningError):
     """The signing engine failed for a reason the user cannot correct."""
 
     code = "SIGNING_FAILED"
+
+
+class InvalidRenderScaleError(SigningError):
+    """The rendering scale of a preview is not a positive number of pixels per point."""
+
+    code = "INVALID_SCALE"
+
+
+class InvalidPreviewTimeoutError(SigningError):
+    """The preview's wait for a decision is not a positive number of seconds."""
+
+    code = "INVALID_TIMEOUT"
+
+
+class PreviewError(SigningError):
+    """Base class of preview failures: rendering, the local page, the wait for a decision."""
+
+
+class PreviewFailedError(PreviewError):
+    """A page could not be rendered, or the local page of the interactive preview could not be served."""
+
+    code = "PREVIEW_FAILED"
+
+
+class PreviewTimedOutError(PreviewError):
+    """Nobody confirmed or cancelled the position within the configured time."""
+
+    code = "PREVIEW_TIMEOUT"
+
+
+class PreviewCancelledError(PreviewError):
+    """The user cancelled the interactive placement: no position was chosen."""
+
+    code = "PREVIEW_CANCELLED"

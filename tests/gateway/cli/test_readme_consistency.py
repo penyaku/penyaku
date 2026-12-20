@@ -29,6 +29,7 @@ DOCUMENTED = {
     "penyaku convert --help": ("convert", "--help"),
     "penyaku generate --help": ("generate", "--help"),
     "penyaku generate --list-styles": ("generate", "--list-styles"),
+    "penyaku preview --help": ("preview", "--help"),
 }
 CAPTURE_ENVIRONMENT = {"COLUMNS": "80", "PYTHONUTF8": "1"}
 
@@ -118,7 +119,7 @@ def _exit_code_table(markdown: str) -> dict[int, tuple[str, set[str]]]:
     table = {}
     for line in markdown.splitlines():
         cells = [cell.strip() for cell in line.split("|")[1:-1]]
-        if len(cells) == 4 and re.fullmatch(r"`\d`", cells[0]):
+        if len(cells) == 4 and re.fullmatch(r"`\d+`", cells[0]):
             table[int(cells[0].strip("`"))] = (cells[2].strip("`"), set(_STABLE_CODE.findall(cells[3])))
     return table
 

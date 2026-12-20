@@ -1,8 +1,9 @@
 """Composition root: the only module that instantiates concrete adapters.
 
 Everything else depends on the domain's ports; the wiring below decides which
-technology fulfils them (pypdf/PyHanko for signing, LibreOffice for conversion,
-the terminal for passphrase prompts).
+technology fulfils them (pypdf/PyHanko for signing, PDFium for page rendering,
+LibreOffice for conversion, the terminal for passphrase prompts and a local web
+page for the interactive preview).
 """
 
 from __future__ import annotations
@@ -12,6 +13,9 @@ from penyaku.domain.artwork.application.generate_signature_artwork import (
     GenerateSignatureArtwork,
 )
 from penyaku.domain.conversion.application.convert_to_pdf import ConvertToPdf
+from penyaku.domain.signing.application.preview_signature_placement import (
+    PreviewSignaturePlacement,
+)
 from penyaku.domain.signing.application.sign_pdf import SignPdf
 from penyaku.infrastructure.impl.core.artwork.acl.font_perturbation_generator import (
     FontPerturbationArtworkGenerator,
@@ -22,11 +26,17 @@ from penyaku.infrastructure.impl.core.artwork.acl.png_artwork_store import (
 from penyaku.infrastructure.impl.core.conversion.acl.libreoffice_converter import (
     LibreOfficeDocumentConversionClient,
 )
+from penyaku.infrastructure.impl.core.signing.acl.local_placement_editor import (
+    LocalHttpPlacementEditor,
+)
 from penyaku.infrastructure.impl.core.signing.acl.passphrase_prompt import (
     TerminalPassphrasePromptClient,
 )
 from penyaku.infrastructure.impl.core.signing.acl.pdf_inspector import (
     PypdfPdfInspectorClient,
+)
+from penyaku.infrastructure.impl.core.signing.acl.pdf_page_renderer import (
+    PdfiumPdfPageRendererClient,
 )
 from penyaku.infrastructure.impl.core.signing.acl.pdf_signer import (
     PyHankoPdfSigningClient,
@@ -45,6 +55,19 @@ def build_convert_to_pdf(settings: CoreCliSettings | None = None) -> ConvertToPd
     settings = settings or settings_from_environment()
     return ConvertToPdf(
         document_converter=LibreOfficeDocumentConversionClient(settings.soffice_override)
+    )
+
+
+def build_preview_signature_placement(settings: CoreCliSettings | None = None) -> PreviewSignaturePlacement:
+    """Previews through the real thing: the renderer stamps with the signer that ``sign`` uses."""
+    settings = settings or settings_from_environment()
+    renderer = PdfiumPdfPageRendererClient(stamper=PyHankoPdfSigningClient())
+    return PreviewSignaturePlacement(
+        pdf_inspector=PypdfPdfInspectorClient(),
+        page_renderer=renderer,
+        placement_editor=LocalHttpPlacementEditor(
+            renderer, settings.preview_host, settings.preview_port, settings.preview_open_browser
+        ),
     )
 
 

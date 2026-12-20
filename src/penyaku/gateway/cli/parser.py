@@ -11,7 +11,11 @@ import argparse
 from collections.abc import Sequence
 
 from penyaku import __version__
-from penyaku.config.settings import DEFAULT_CONVERSION_TIMEOUT_SECONDS
+from penyaku.config.settings import (
+    DEFAULT_CONVERSION_TIMEOUT_SECONDS,
+    DEFAULT_PREVIEW_HOST,
+    DEFAULT_PREVIEW_PORT,
+)
 from penyaku.domain.artwork.model.artwork_seed import MAX_SEED
 from penyaku.domain.artwork.model.artwork_size import (
     DEFAULT_WIDTH,
@@ -22,23 +26,17 @@ from penyaku.domain.artwork.model.artwork_size import (
 from penyaku.domain.artwork.model.artwork_style import ARTWORK_STYLES, AUTO_STYLE
 from penyaku.domain.artwork.model.artwork_text import MAX_TEXT_LENGTH
 from penyaku.domain.artwork.model.signature_artwork_request import MAX_COUNT
+from penyaku.domain.signing.model.render_scale import (
+    DEFAULT_RENDER_SCALE,
+    MAX_RENDER_SCALE,
+)
+from penyaku.domain.signing.model.signature_placement import DEFAULT_SIGNATURE_WIDTH
 
 PROGRAM = "penyaku"
 
-COMMANDS = ("sign", "convert", "generate")
+COMMANDS = ("sign", "convert", "generate", "preview")
 
-EXIT_CODES_EPILOG = """\
-exit codes:
-  0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
-  3  input missing or unreadable (document, image, certificate, key, password file)
-  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
-  1  unexpected internal error
-"""
-
-SIGN_EPILOG = """\
+COORDINATE_SYSTEM_HELP = """\
 coordinate system (the same for every tool in this product):
   page numbers are 1-based: --page 1 is the first page.
   the origin is the top-left corner of the page as it is displayed: the CropBox
@@ -51,7 +49,22 @@ coordinate system (the same for every tool in this product):
   (the caller computes it).
   on rotated or cropped pages the image is still drawn upright at the requested
   visual position.
+"""
 
+EXIT_CODES_EPILOG = """\
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input, invalid scale or timeout)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
+  1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
+"""
+
+SIGN_EPILOG = COORDINATE_SYSTEM_HELP + "\n" + """\
 passphrase sources (the passphrase never appears on the command line):
   --password-file PATH  read it from a file ("-" reads stdin); one trailing newline is removed
   --password-env VAR    read it from the environment variable VAR (unset or empty fails with
@@ -63,6 +76,35 @@ output:
   the signed copy is written atomically as an incremental update; INPUT is never
   modified and the original bytes are the prefix of the output. Encrypted PDFs are
   rejected (ENCRYPTED_PDF_UNSUPPORTED).
+
+""" + EXIT_CODES_EPILOG
+
+PREVIEW_EPILOG = COORDINATE_SYSTEM_HELP + "\n" + """\
+how the composite is made (the default mode):
+  the signature image is stamped onto a temporary copy of INPUT exactly as
+  'penyaku sign --image' stamps it (same placement rules, CropBox and /Rotate
+  applied, stretched to fill the rectangle) and that page is rendered as a
+  viewer displays it, --scale pixels per point: the picture shows what sign
+  will produce. INPUT is never modified; the PNG is written atomically.
+
+interactive mode (--ui):
+  serves one self-contained page on a local web server (standard library
+  only, no network request) and blocks until the position is confirmed or
+  cancelled. The URL is printed on stderr, one line, even with --json. The
+  page shows the rendered page with the signature as a draggable element:
+  drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift 10
+  pt), resize it by its bottom-right corner (aspect ratio kept); x, y, width
+  and height in points are shown live.
+  confirm: the rectangle is checked with the rule of sign (entirely on the
+           visible page) and printed on stdout, as arguments for
+           'penyaku sign --image' or as JSON with --json.
+  cancel:  nothing is placed; exit code 130 (Ctrl-C does the same).
+  --timeout ends the wait with PREVIEW_TIMEOUT; otherwise the CLI waits as
+  long as it takes. A browser is opened when a desktop is available
+  (--no-open skips it; not finding one is not an error, the URL is printed).
+  security: bound to 127.0.0.1 by default. With any other --host the URL
+  carries a random token generated for this run and requests without it are
+  refused (403).
 
 """ + EXIT_CODES_EPILOG
 
@@ -121,8 +163,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = CliArgumentParser(
         prog=PROGRAM,
         description=(
-            "Penyaku: sign PDFs (image or certificate), convert Office documents to PDF "
-            "and generate signature artwork. Errors go to stderr, results to stdout."
+            "Penyaku: sign PDFs (image or certificate), preview where a signature goes, "
+            "convert Office documents to PDF and generate signature artwork. Errors go to "
+            "stderr, results to stdout."
         ),
         epilog=EXIT_CODES_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -166,6 +209,19 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[json_option],
     )
     _add_generate_options(generate)
+
+    preview = commands.add_parser(
+        "preview",
+        help="preview where a signature image lands: a composite picture, or a local page to move it",
+        description=(
+            "Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height "
+            "(INPUT itself is never modified)."
+        ),
+        epilog=PREVIEW_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        parents=[json_option],
+    )
+    _add_preview_options(preview)
     return parser
 
 
@@ -296,6 +352,90 @@ def _add_generate_options(generate: argparse.ArgumentParser) -> None:
         metavar="PX",
         type=int,
         help="margin around the ink in pixels (default about 7.5%% of the ink height)",
+    )
+
+
+def _add_preview_options(preview: argparse.ArgumentParser) -> None:
+    preview.add_argument("input", metavar="INPUT", help="PDF document to preview (INPUT itself is never modified)")
+    preview.add_argument(
+        "-o",
+        "--output",
+        metavar="PATH",
+        help="output PNG of the composite (default: <INPUT stem>.preview.png next to INPUT); "
+        "must not be INPUT or --image; not with --ui",
+    )
+    preview.add_argument(
+        "--image",
+        metavar="PATH",
+        required=True,
+        help="PNG (transparency supported) or JPEG drawn in the rectangle, stretched to fill it",
+    )
+    preview.add_argument(
+        "--scale",
+        metavar="N",
+        type=float,
+        default=DEFAULT_RENDER_SCALE,
+        help=f"pixels per point, > 0 and at most {MAX_RENDER_SCALE:g} (default: %(default)s = 144 dpi, "
+        "an A4 page becomes 1190 x 1684 px)",
+    )
+    preview.add_argument(
+        "--grid",
+        action="store_true",
+        help="overlay a light coordinate grid labelled in points and the outline of the rectangle",
+    )
+    preview.add_argument(
+        "--ui",
+        action="store_true",
+        help="interactive mode: a local web page to move the signature, instead of writing the composite",
+    )
+    placement = preview.add_argument_group(
+        "placement", "signature rectangle: required without --ui, the starting rectangle with it"
+    )
+    placement.add_argument("--page", metavar="N", type=int, required=True, help="1-based page number to show")
+    placement.add_argument(
+        "--x", metavar="PT", type=float, help="left edge, points from the visible page's left (default with --ui: centred)"
+    )
+    placement.add_argument(
+        "--y", metavar="PT", type=float, help="top edge, points from the visible page's top (default with --ui: centred)"
+    )
+    placement.add_argument(
+        "--width",
+        metavar="PT",
+        type=float,
+        help=f"rectangle width in points (> 0; default with --ui: {DEFAULT_SIGNATURE_WIDTH:g}, shrunk to fit the page)",
+    )
+    placement.add_argument(
+        "--height",
+        metavar="PT",
+        type=float,
+        help="rectangle height in points (> 0; default with --ui: --width times the image's height/width)",
+    )
+    ui = preview.add_argument_group("ui", "interactive mode (--ui)")
+    ui.add_argument(
+        "--host",
+        metavar="ADDR",
+        default=DEFAULT_PREVIEW_HOST,
+        help="address to serve the page on (default: %(default)s; any other address requires a token in the URL)",
+    )
+    ui.add_argument(
+        "--port",
+        metavar="N",
+        type=int,
+        default=DEFAULT_PREVIEW_PORT,
+        help="TCP port to serve the page on (default: a free port chosen by the operating system)",
+    )
+    ui.add_argument(
+        "--timeout",
+        metavar="SECONDS",
+        type=float,
+        help="seconds to wait for the position to be confirmed or cancelled (> 0; default: no limit)",
+    )
+    ui.add_argument(
+        "--no-open",
+        action="store_const",
+        const=True,
+        default=None,
+        help="do not open the page in a browser; just print the URL",
     )
 
 

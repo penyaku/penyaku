@@ -14,7 +14,7 @@ DOMAIN = SOURCE / "domain"
 DOMAIN_PACKAGE = "penyaku.domain"
 STDLIB_ROOTS = set(sys.stdlib_module_names)
 CONTEXTS = ("signing", "conversion", "artwork")
-THIRD_PARTY_ROOTS = {"pyhanko", "pyhanko_certvalidator", "pypdf", "PIL", "fontTools", "cryptography"}
+THIRD_PARTY_ROOTS = {"pyhanko", "pyhanko_certvalidator", "pypdf", "pypdfium2", "PIL", "fontTools", "cryptography"}
 
 
 def _python_files_under(directory: Path) -> list[Path]:
@@ -95,7 +95,7 @@ def test_only_the_composition_root_wires_infrastructure():
 
 def test_composition_root_wires_every_use_case():
     text = (SOURCE / "composition.py").read_text(encoding="utf-8")
-    for use_case in ("SignPdf", "ConvertToPdf", "GenerateSignatureArtwork"):
+    for use_case in ("SignPdf", "ConvertToPdf", "GenerateSignatureArtwork", "PreviewSignaturePlacement"):
         assert use_case in text
 
 

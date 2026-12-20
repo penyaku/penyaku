@@ -14,6 +14,9 @@ from penyaku.domain.signing.model.page_geometry import (
     PageGeometry,
 )
 
+DEFAULT_SIGNATURE_WIDTH = 150.0
+"""Width in points of the rectangle an interactive preview starts with."""
+
 
 @dataclass(frozen=True)
 class SignaturePlacement:
@@ -50,6 +53,30 @@ class SignaturePlacement:
             raise InvalidSignaturePlacementError(
                 f"width and height must be > 0, got width={self.width:g}, height={self.height:g}"
             )
+
+    @classmethod
+    def centered_on(
+        cls,
+        page: int,
+        geometry: PageGeometry,
+        image_size: tuple[int, int],
+        width: float = DEFAULT_SIGNATURE_WIDTH,
+    ) -> SignaturePlacement:
+        """A rectangle ``width`` points wide, as tall as the image's proportions, centred on the page.
+
+        Both sides shrink together when the rectangle would not fit the visible page.
+        """
+        pixels_wide, pixels_high = image_size
+        height = width * pixels_high / pixels_wide
+        fit = min(1.0, geometry.visible_width / width, geometry.visible_height / height)
+        width, height = width * fit, height * fit
+        return cls(
+            page=page,
+            x=(geometry.visible_width - width) / 2,
+            y=(geometry.visible_height - height) / 2,
+            width=width,
+            height=height,
+        )
 
     @property
     def right(self) -> float:

@@ -3,6 +3,8 @@
 * ``FakePdfInspectorClient`` – Fake: returns a prepared document (or raises a prepared error).
 * ``SpyPdfSigningClient`` – Spy: records what the use case asked for, can be programmed to fail.
 * ``StubPassphrasePromptClient`` – Test Stub: hands out a fixed passphrase or raises.
+* ``FakePdfPageRendererClient`` – Fake: reports a prepared image size, records what it was asked to render.
+* ``StubPlacementEditorClient`` – Test Stub: hands out a prepared placement (or raises), records the session.
 """
 
 from __future__ import annotations
@@ -10,7 +12,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from penyaku.domain.signing.model.credentials import SecretPassphrase
+from penyaku.domain.signing.model.page_image import PageImage, PageImageSize
 from penyaku.domain.signing.model.pdf_document import PdfDocument
+from penyaku.domain.signing.model.placement_session import PlacementSession
+from penyaku.domain.signing.model.preview_timeout import PreviewTimeout
+from penyaku.domain.signing.model.render_scale import RenderScale
+from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureRequest
 
 A4 = (595.0, 842.0)
@@ -61,3 +68,42 @@ class StubPassphrasePromptClient:
             raise self.error
         assert self.passphrase is not None
         return SecretPassphrase(self.passphrase)
+
+
+class FakePdfPageRendererClient:
+    def __init__(self, image_size: tuple[int, int] = (600, 300), error: Exception | None = None) -> None:
+        self.image_size = image_size
+        self.error = error
+        self.sized_images: list[Path] = []
+        self.stamped: list[tuple[SignatureRequest, PdfDocument, RenderScale, bool]] = []
+        self.rendered: list[tuple[Path, int, RenderScale]] = []
+
+    def signature_image_size(self, image_path: Path) -> tuple[int, int]:
+        self.sized_images.append(image_path)
+        if self.error is not None:
+            raise self.error
+        return self.image_size
+
+    def render_page(self, pdf_path: Path, page: int, scale: RenderScale) -> PageImage:
+        self.rendered.append((pdf_path, page, scale))
+        return PageImage(size=PageImageSize(1190, 1684), png=b"\x89PNG")
+
+    def render_stamped_page(
+        self, request: SignatureRequest, document: PdfDocument, scale: RenderScale, grid: bool
+    ) -> PageImageSize:
+        self.stamped.append((request, document, scale, grid))
+        return PageImageSize(1190, 1684)
+
+
+class StubPlacementEditorClient:
+    def __init__(self, placement: SignaturePlacement | None = None, error: Exception | None = None) -> None:
+        self.placement = placement
+        self.error = error
+        self.sessions: list[tuple[PlacementSession, PreviewTimeout | None]] = []
+
+    def choose_placement(self, session: PlacementSession, timeout: PreviewTimeout | None) -> SignaturePlacement:
+        self.sessions.append((session, timeout))
+        if self.error is not None:
+            raise self.error
+        assert self.placement is not None
+        return self.placement

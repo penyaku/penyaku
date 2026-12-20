@@ -23,10 +23,13 @@ from penyaku.domain.conversion.errors import (
     UnsupportedDocumentFormatError,
 )
 from penyaku.domain.signing.errors import (
+    InvalidPreviewTimeoutError,
+    InvalidRenderScaleError,
     InvalidSignaturePlacementError,
     InvalidSignatureRequestError,
     PageOutOfRangeError,
     PlacementOutOfBoundsError,
+    PreviewCancelledError,
     SigningError,
 )
 from penyaku.gateway.cli.parser import CliUsageError
@@ -45,6 +48,7 @@ class ExitStatus(IntEnum):
     INPUT = 3
     CONVERSION = 4
     SIGNING = 5
+    INTERRUPTED = 130
 
 
 @dataclass(frozen=True)
@@ -68,7 +72,11 @@ _CATEGORIES: dict[type[BaseException], tuple[str, ExitStatus]] = {
     OutputConflictsWithInputError: (USAGE, ExitStatus.USAGE),
     UnsupportedDocumentFormatError: (USAGE, ExitStatus.USAGE),
     InvalidConversionTimeoutError: (USAGE, ExitStatus.USAGE),
+    InvalidRenderScaleError: (USAGE, ExitStatus.USAGE),
+    InvalidPreviewTimeoutError: (USAGE, ExitStatus.USAGE),
     ArtworkError: (USAGE, ExitStatus.USAGE),
+    # The human backed out of the interactive preview: not a failure of any component.
+    PreviewCancelledError: (SIGNING, ExitStatus.INTERRUPTED),
     InputNotFoundError: (INPUT, ExitStatus.INPUT),
     InputUnreadableError: (INPUT, ExitStatus.INPUT),
     OutputUnwritableError: (INPUT, ExitStatus.INPUT),

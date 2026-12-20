@@ -18,7 +18,12 @@ from penyaku.domain.artwork.model.artwork_style import ArtworkStyle
 from penyaku.domain.conversion.application.param.convert_to_pdf_param import (
     ConvertedPdf,
 )
+from penyaku.domain.signing.application.param.preview_signature_placement_param import (
+    ChosenPlacement,
+    SignaturePreview,
+)
 from penyaku.domain.signing.application.param.sign_pdf_param import SignedPdf
+from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureKind
 from penyaku.gateway.cli.error_mapper import USAGE, Failure
 from penyaku.gateway.cli.parser import PROGRAM
@@ -26,6 +31,25 @@ from penyaku.gateway.cli.parser import PROGRAM
 SIGN = "sign"
 CONVERT = "convert"
 GENERATE = "generate"
+PREVIEW = "preview"
+
+
+def sign_arguments(page: int, placement: SignaturePlacement) -> str:
+    """The placement as ``penyaku sign`` arguments; numbers are printed exactly, without trailing zeros."""
+    return " ".join(
+        f"--{name} {_number(value)}"
+        for name, value in (
+            ("page", page),
+            ("x", placement.x),
+            ("y", placement.y),
+            ("width", placement.width),
+            ("height", placement.height),
+        )
+    )
+
+
+def _number(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
 class Presenter:
@@ -59,6 +83,63 @@ class Presenter:
             },
             status=f"converted {result.source} -> {result.output} ({self._pages(result.page_count)})",
         )
+
+    def present_preview(self, result: SignaturePreview | ChosenPlacement, json_mode: bool) -> None:
+        """A composite picture (the default mode) or the placement confirmed on the interactive page."""
+        if isinstance(result, ChosenPlacement):
+            self.present_chosen_placement(result, json_mode)
+        else:
+            self.present_signature_preview(result, json_mode)
+
+    def present_signature_preview(self, result: SignaturePreview, json_mode: bool) -> None:
+        placement = result.placement
+        self._success(
+            PREVIEW,
+            json_mode,
+            payload={
+                "input": str(result.source),
+                "page": result.page,
+                "pageCount": result.page_count,
+                "output": str(result.output),
+                "imageWidth": result.image_width,
+                "imageHeight": result.image_height,
+                "pageWidth": result.page_width,
+                "pageHeight": result.page_height,
+                "x": placement.x,
+                "y": placement.y,
+                "width": placement.width,
+                "height": placement.height,
+                "scale": result.scale.value,
+                "grid": result.grid,
+            },
+            status=(
+                f"preview of the image signature on page {result.page} of {result.page_count}, "
+                f"{placement.describe()} -> {result.output}"
+            ),
+        )
+
+    def present_chosen_placement(self, result: ChosenPlacement, json_mode: bool) -> None:
+        placement = result.placement
+        if json_mode:
+            self._emit(
+                {
+                    "ok": True,
+                    "command": PREVIEW,
+                    "input": str(result.source),
+                    "page": result.page,
+                    "pageCount": result.page_count,
+                    "x": placement.x,
+                    "y": placement.y,
+                    "width": placement.width,
+                    "height": placement.height,
+                }
+            )
+        else:
+            # The line is ready to be pasted after the image: penyaku sign INPUT --image PATH <line>
+            self._stdout.write(sign_arguments(result.page, placement) + "\n")
+            self._stderr.write(
+                f"confirmed on page {result.page} of {result.page_count}: {placement.describe()}\n"
+            )
 
     def present_artwork_styles(self, styles: tuple[ArtworkStyle, ...], json_mode: bool) -> None:
         if json_mode:

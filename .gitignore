@@ -7,4 +7,5 @@ __pycache__/
 uv.lock.bak
 # Scratch outputs from manual runs.
 *.signed.pdf
+*.preview.png
 .ruff_cache/

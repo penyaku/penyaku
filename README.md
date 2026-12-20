@@ -4,13 +4,15 @@ English | [简体中文](README_ZH.md)
 
 > Keep both READMEs in step: whenever the command surface changes (options, help text, output, exit codes), update `README.md` and `README_ZH.md` together. `tests/gateway/cli/test_readme_consistency.py` compares the command output documented here with the real CLI.
 
-Penyaku is the command-line core of an e-signature product. It has three functions: **sign PDFs** (with a picture or with a certificate), **convert Office documents to PDF** and **generate artistic signature pictures**. All three commands follow the same conventions: results go to stdout, human-readable status and errors go to stderr, `--json` prints a single JSON object, and exit codes are stable. A GUI or a service only has to run `penyaku` as a black-box process.
+Penyaku is the command-line core of an e-signature product. It has four functions: **sign PDFs** (with a picture or with a certificate), **preview where a signature goes** (a composite picture for an agent, or a local page a person drags the signature on), **convert Office documents to PDF** and **generate artistic signature pictures**. All four commands follow the same conventions: results go to stdout, human-readable status and errors go to stderr, `--json` prints a single JSON object, and exit codes are stable. A GUI or a service only has to run `penyaku` as a black-box process.
 
 Typical flow:
 
 ```sh
 penyaku generate "张伟" --seed 2024 --out-dir ./sig
 penyaku convert contract.docx
+penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 1 --x 400 --y 700 --width 150 --height 60 --grid -o preview.png
 penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
     --page 1 --x 400 --y 700 --width 150 --height 60
 penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
@@ -18,11 +20,12 @@ penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 
 1. Generate a signature picture (a transparent PNG).
 2. Optional: convert an Office document to PDF.
-3. Stamp the picture onto the PDF at the given position.
-4. Optional: add a digital signature.
+3. Check where the picture lands before signing: `preview` writes a composite picture for an agent to look at, `preview --ui` opens a local page where a person drags the picture into place and gets the final arguments.
+4. Stamp the picture onto the PDF at the given position.
+5. Optional: add a digital signature.
 
-- Python 3.12, managed with `uv`. PyHanko signs, pypdf reads, Pillow and the bundled OFL fonts render the signature pictures, LibreOffice converts.
-- Runs locally and offline with no network requests; `generate` is byte-for-byte reproducible for a given seed.
+- Python 3.12, managed with `uv`. PyHanko signs, pypdf reads, PDFium (pypdfium2) renders pages for `preview`, Pillow and the bundled OFL fonts render the signature pictures, LibreOffice converts.
+- Runs locally and offline with no network requests (the page of `preview --ui` is served from `127.0.0.1` and loads nothing from outside); `generate` is byte-for-byte reproducible for a given seed.
 - Licence: MIT for this project. Dependency and font licences: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## Installation and verification
@@ -42,7 +45,7 @@ uv build
 - `make verify` runs `uv sync --locked`, `pytest` and `uv build`: one command that checks everything. End-to-end cases that need LibreOffice, poppler or OpenSSL are skipped when the tool is missing.
 - `uv build` (also the last step of `make verify`) puts the wheel and the sdist into `dist/`.
 
-`convert` needs LibreOffice (`soffice`) installed on the machine; `sign` and `generate` need no external program.
+`convert` needs LibreOffice (`soffice`) installed on the machine; `sign`, `preview` and `generate` need no external program.
 
 ## Commands
 
@@ -52,14 +55,14 @@ Every subsection first shows the complete `--help` output of the command, captur
 
 ```console
 $ penyaku --version
-penyaku 0.1.0
+penyaku 0.2.0
 ```
 
 ```console
 $ penyaku --help
 usage: penyaku [-h] [--json] [--version] COMMAND ...
 
-Penyaku: sign PDFs (image or certificate), convert Office documents to PDF and generate signature artwork. Errors go to stderr, results to stdout.
+Penyaku: sign PDFs (image or certificate), preview where a signature goes, convert Office documents to PDF and generate signature artwork. Errors go to stderr, results to stdout.
 
 positional arguments:
   COMMAND
@@ -67,6 +70,8 @@ positional arguments:
     convert   convert an Office document to PDF with LibreOffice
     generate  generate signature artwork (artistic signature pictures) from a
               name
+    preview   preview where a signature image lands: a composite picture, or a
+              local page to move it
 
 options:
   -h, --help  show this help message and exit
@@ -77,11 +82,13 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 `--json` is accepted before or after the subcommand: `penyaku --json sign …` and `penyaku sign --json …` are the same.
@@ -172,11 +179,13 @@ output:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 Three ways to sign:
@@ -187,7 +196,7 @@ Three ways to sign:
 | Visible certificate signature | certificate + `--image` + placement | digital signature, and the picture is shown in the rectangle |
 | Invisible certificate signature | certificate, no image and no placement (`--invisible` is optional) | digital signature only |
 
-- Output: `-o/--output`, default `<INPUT stem>.signed.pdf` next to the input. It **must not be the input** (`OUTPUT_EQUALS_INPUT`). The output is written atomically (temporary file + rename); the input is never modified; the output is the input bytes plus one incremental update, so signatures that already exist stay valid.
+- Output: `-o/--output`, default `<INPUT stem>.signed.pdf` next to the input. It **must not be the input, nor the `--image` file** (`OUTPUT_EQUALS_INPUT`). The output is written atomically (temporary file + rename); the input is never modified; the output is the input bytes plus one incremental update, so signatures that already exist stay valid.
 - Credentials, in one of two forms: `--pkcs12` with a `.p12` or `.pfx` file, or `--cert chain.pem --key key.pem` (PEM, leaf certificate first; the private key may be encrypted).
 - Signature dictionary metadata: `--name`, `--location`, `--reason`, `--contact-info`.
 - `--pades`: sign with the `ETSI.CAdES.detached` subfilter (PAdES); the default is `adbe.pkcs7.detached`.
@@ -248,11 +257,13 @@ options:
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 - Supported extensions (case-insensitive): `.docx .xlsx .pptx .doc .xls .ppt`. The output defaults to `<INPUT stem>.pdf`, must not be the input, and is written atomically.
@@ -332,11 +343,13 @@ limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals input)
+     output equals input, invalid scale or timeout)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
 | Option | Meaning |
@@ -429,12 +442,183 @@ The bundled fonts are all under the **SIL Open Font License 1.1** (free for comm
 - Glyph resolution order: `--font` user fonts → the style's font for the character's script → the style's other font → the remaining bundled fonts. A character the primary font lacks but a fallback font has is rendered normally and reported in the JSON as `missingGlyphs` (characters) and `fallbackFonts` (fonts), with a warning on stderr at the same time; a missing glyph is **never drawn as a box**.
 - A character that no font has (for example the rare hanzi `龘`) → `MISSING_GLYPH`, and no file is written.
 
+### `penyaku preview` — preview where a signature goes
+
+```console
+$ penyaku preview --help
+usage: penyaku preview [-h] [--json] [-o PATH] --image PATH [--scale N]
+                       [--grid] [--ui] --page N [--x PT] [--y PT] [--width PT]
+                       [--height PT] [--host ADDR] [--port N]
+                       [--timeout SECONDS] [--no-open]
+                       INPUT
+
+Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height (INPUT itself is never modified).
+
+positional arguments:
+  INPUT                 PDF document to preview (INPUT itself is never
+                        modified)
+
+options:
+  -h, --help            show this help message and exit
+  --json                print the result (or the failure) as a single JSON
+                        object on stdout
+  -o PATH, --output PATH
+                        output PNG of the composite (default: <INPUT
+                        stem>.preview.png next to INPUT); must not be INPUT or
+                        --image; not with --ui
+  --image PATH          PNG (transparency supported) or JPEG drawn in the
+                        rectangle, stretched to fill it
+  --scale N             pixels per point, > 0 and at most 8 (default: 2.0 =
+                        144 dpi, an A4 page becomes 1190 x 1684 px)
+  --grid                overlay a light coordinate grid labelled in points and
+                        the outline of the rectangle
+  --ui                  interactive mode: a local web page to move the
+                        signature, instead of writing the composite
+
+placement:
+  signature rectangle: required without --ui, the starting rectangle with it
+
+  --page N              1-based page number to show
+  --x PT                left edge, points from the visible page's left
+                        (default with --ui: centred)
+  --y PT                top edge, points from the visible page's top (default
+                        with --ui: centred)
+  --width PT            rectangle width in points (> 0; default with --ui:
+                        150, shrunk to fit the page)
+  --height PT           rectangle height in points (> 0; default with --ui:
+                        --width times the image's height/width)
+
+ui:
+  interactive mode (--ui)
+
+  --host ADDR           address to serve the page on (default: 127.0.0.1; any
+                        other address requires a token in the URL)
+  --port N              TCP port to serve the page on (default: a free port
+                        chosen by the operating system)
+  --timeout SECONDS     seconds to wait for the position to be confirmed or
+                        cancelled (> 0; default: no limit)
+  --no-open             do not open the page in a browser; just print the URL
+
+coordinate system (the same for every tool in this product):
+  page numbers are 1-based: --page 1 is the first page.
+  the origin is the top-left corner of the page as it is displayed: the CropBox
+  is applied first, then the page /Rotate.
+  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
+  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
+  right and down and must be > 0.
+  the rectangle must lie entirely inside the visible page (touching the edge is fine).
+  the image is stretched to fill the rectangle; the aspect ratio is not kept
+  (the caller computes it).
+  on rotated or cropped pages the image is still drawn upright at the requested
+  visual position.
+
+how the composite is made (the default mode):
+  the signature image is stamped onto a temporary copy of INPUT exactly as
+  'penyaku sign --image' stamps it (same placement rules, CropBox and /Rotate
+  applied, stretched to fill the rectangle) and that page is rendered as a
+  viewer displays it, --scale pixels per point: the picture shows what sign
+  will produce. INPUT is never modified; the PNG is written atomically.
+
+interactive mode (--ui):
+  serves one self-contained page on a local web server (standard library
+  only, no network request) and blocks until the position is confirmed or
+  cancelled. The URL is printed on stderr, one line, even with --json. The
+  page shows the rendered page with the signature as a draggable element:
+  drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift 10
+  pt), resize it by its bottom-right corner (aspect ratio kept); x, y, width
+  and height in points are shown live.
+  confirm: the rectangle is checked with the rule of sign (entirely on the
+           visible page) and printed on stdout, as arguments for
+           'penyaku sign --image' or as JSON with --json.
+  cancel:  nothing is placed; exit code 130 (Ctrl-C does the same).
+  --timeout ends the wait with PREVIEW_TIMEOUT; otherwise the CLI waits as
+  long as it takes. A browser is opened when a desktop is available
+  (--no-open skips it; not finding one is not an error, the URL is printed).
+  security: bound to 127.0.0.1 by default. With any other --host the URL
+  carries a random token generated for this run and requests without it are
+  refused (403).
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input, invalid scale or timeout)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
+  1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
+```
+
+Two modes, one coordinate system. `preview` never modifies INPUT and never signs anything.
+
+- **Composite (the default)**: the signature image is stamped onto a temporary copy of INPUT through the very code path of `sign --image` (same placement rules, CropBox and `/Rotate` applied, stretched to fill the rectangle), and that page is rendered as a viewer displays it. The picture therefore shows exactly what `sign` will produce; the e2e tests compare it, pixel for pixel, with poppler's rendering of the signed PDF on plain, rotated and cropped pages. With `--grid` a light coordinate grid labelled in points (origin top-left, the coordinates of the contract above) and the outline of the rectangle are drawn over the page, so a position can be read off the picture.
+- **Interactive (`--ui`)**: a local web page served by the CLI itself (standard library only). The page shows the rendered page with the signature as a draggable element: drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift + arrow 10 pt), resize it by its bottom-right corner (the aspect ratio is kept); x, y, width and height in points are shown live. **Confirm** checks the rectangle with the rule of `sign` (entirely inside the visible page) and prints the position; **Cancel** places nothing. The CLI blocks until one of the two happens. The URL is printed on stderr, on its own line, even with `--json`; a browser is opened when a desktop session exists (`--no-open` skips it, and finding no browser is not an error).
+
+| Option | Meaning |
+|---|---|
+| `--page N` | required: the 1-based page to show |
+| `--image PATH` | required: the PNG or JPEG signature picture, the file `sign` will use |
+| `-o/--output PATH` | composite only: the output PNG, default `<INPUT stem>.preview.png` next to INPUT; must not be INPUT or the `--image` file; written atomically |
+| `--x`, `--y`, `--width`, `--height` | the rectangle in points. Without `--ui` all four are required. With `--ui` they are optional (all four or none): none means centred, `--width` 150 pt and `--height` following the picture's proportions, shrunk to fit a smaller page |
+| `--scale N` | pixels per point, > 0 and at most 8 (default 2 = 144 dpi; an A4 page becomes 1190 × 1684 px): the size of the composite, and of the page picture in `--ui` |
+| `--grid` | composite only: draw a light coordinate grid labelled in points and the outline of the rectangle |
+| `--ui` | interactive mode instead of the composite; excludes `-o/--output` and `--grid` |
+| `--host ADDR` | `--ui` only: the address to serve the page on (default `127.0.0.1`). With any other address the URL carries a random token generated for this run, and requests without it are refused |
+| `--port N` | `--ui` only: the TCP port, 0–65535 (default 0: a free port chosen by the operating system) |
+| `--timeout SECONDS` | `--ui` only: give up after that many seconds with `PREVIEW_TIMEOUT` (> 0; default: wait as long as it takes) |
+| `--no-open` | `--ui` only: do not open a browser, just print the URL |
+
+`--json` on success, composite mode:
+
+```json
+{"ok": true, "command": "preview", "input": "/abs/in.pdf", "page": 2, "pageCount": 3, "output": "/abs/preview.png",
+ "imageWidth": 1190, "imageHeight": 1684, "pageWidth": 595.0, "pageHeight": 842.0,
+ "x": 100.0, "y": 100.0, "width": 200.0, "height": 100.0, "scale": 2.0, "grid": true}
+```
+
+`pageWidth`/`pageHeight` are the visible size of the page in points, `imageWidth`/`imageHeight` the pixel size of the PNG (the page size times `scale`), and `x`/`y`/`width`/`height` the rectangle in points: the values `sign` receives.
+
+`--json` on success, interactive mode (after Confirm):
+
+```json
+{"ok": true, "command": "preview", "input": "/abs/in.pdf", "page": 3, "pageCount": 3,
+ "x": 120.5, "y": 240.0, "width": 150.0, "height": 60.0}
+```
+
+Without `--json` the interactive mode prints the position as one line of arguments, ready to be pasted after `penyaku sign INPUT --image PATH`:
+
+```text
+--page 3 --x 120.5 --y 240 --width 150 --height 60
+```
+
+Agents without a desktop: run `penyaku preview … --ui --no-open --timeout 600 --json`, hand the URL from stderr to the person (or open it in a browser tool), and read the JSON from stdout once they confirm.
+
+The page server offers exactly four things — the page, the page picture, the signature picture and the confirm/cancel endpoints — and answers 404 to everything else; there is no directory listing. The page is one self-contained HTML document whose Content-Security-Policy permits no external resource and no network request. It is bound to `127.0.0.1` by default, and requests whose `Host` header names another machine are refused. With any other `--host`, every URL carries a random token generated for this run (192 bits) and requests without it are refused.
+
+#### From preview to signed PDF
+
+```sh
+penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 3 --x 120.5 --y 240 --width 150 --height 60 --grid
+penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png --page 3 --ui
+penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 3 --x 120.5 --y 240 --width 150 --height 60
+```
+
+1. A composite picture for an agent to check (or adjust) the coordinates.
+2. A local page for a person to place the picture; it prints `--page 3 --x 120.5 --y 240 --width 150 --height 60`.
+3. Sign with exactly the arguments that were previewed.
+
+## Output, JSON and exit codes
+
+### stdout and stderr
 ## Output, JSON and exit codes
 
 ### stdout and stderr
 
-- **stdout** carries results only. With `--json`: exactly one JSON object, on success as well as on failure. Without `--json`: nothing on failure; on success the absolute output path, one line for `sign` and `convert` and one line per picture for `generate`, so `out=$(penyaku sign …)` works.
-- **stderr** carries human-readable status, warnings and errors, including the passphrase prompt. A successful `--json` run leaves it empty, except for the fallback-font warnings of `generate`.
+- **stdout** carries results only. With `--json`: exactly one JSON object, on success as well as on failure. Without `--json`: nothing on failure; on success the absolute output path, one line for `sign`, `convert` and the composite of `preview`, one line per picture for `generate`, and one line of `sign` arguments for `preview --ui`, so `out=$(penyaku sign …)` works.
+- **stderr** carries human-readable status, warnings and errors, including the passphrase prompt. A successful `--json` run leaves it empty, except for the fallback-font warnings of `generate` and the URL line of `preview --ui` (printed as soon as the page server listens, so an agent can hand it to a person).
 - Without `--json`, a failure prints `penyaku <command>: error: <message>` on stderr, followed by `(run "penyaku <command> --help" for usage)` in the case of a usage error; a failure before the command is known prints `penyaku: error: <message>`. Internal errors never print a traceback.
 
 ### JSON
@@ -449,6 +633,8 @@ Keys of a successful run:
 | `convert` | `ok`, `command`, `input`, `output`, `pages` |
 | `generate` | `ok`, `command`, `text`, `style`, `seed`, `count`, `images` |
 | `generate --list-styles` | `ok`, `command`, `styles` |
+| `preview` | `ok`, `command`, `input`, `page`, `pageCount`, `output`, `imageWidth`, `imageHeight`, `pageWidth`, `pageHeight`, `x`, `y`, `width`, `height`, `scale`, `grid` |
+| `preview --ui` | `ok`, `command`, `input`, `page`, `pageCount`, `x`, `y`, `width`, `height` |
 
 Each element of `images` has `path`, `style`, `seed`, `width`, `height`, `missingGlyphs`, `fallbackFonts` and `usedFonts`; each element of `styles` has `id`, `name`, `description`, `category`, `scripts` and `fonts`.
 
@@ -465,19 +651,21 @@ A failed run with `--json`:
 | Exit code | Meaning | Category | Stable error codes |
 |---|---|---|---|
 | `0` | success | — | — |
-| `2` | usage error: option combination, unsupported format, page or placement out of range, output equals input, invalid text or option | `usage` | `USAGE_ERROR` `INVALID_SIGNATURE_REQUEST` `INVALID_PLACEMENT` `PAGE_OUT_OF_RANGE` `PLACEMENT_OUT_OF_BOUNDS` `OUTPUT_EQUALS_INPUT` `UNSUPPORTED_FORMAT` `INVALID_TIMEOUT` `EMPTY_TEXT` `TEXT_TOO_LONG` `UNSUPPORTED_CHARACTER` `MISSING_GLYPH` `UNKNOWN_STYLE` `INVALID_COUNT` `INVALID_SEED` `INVALID_SIZE` `INVALID_PADDING` `INVALID_COLOR` `INVALID_FONT` |
+| `2` | usage error: option combination, unsupported format, page or placement out of range, output equals input or the signature image, invalid text, scale or timeout | `usage` | `USAGE_ERROR` `INVALID_SIGNATURE_REQUEST` `INVALID_PLACEMENT` `PAGE_OUT_OF_RANGE` `PLACEMENT_OUT_OF_BOUNDS` `OUTPUT_EQUALS_INPUT` `UNSUPPORTED_FORMAT` `INVALID_TIMEOUT` `INVALID_SCALE` `EMPTY_TEXT` `TEXT_TOO_LONG` `UNSUPPORTED_CHARACTER` `MISSING_GLYPH` `UNKNOWN_STYLE` `INVALID_COUNT` `INVALID_SEED` `INVALID_SIZE` `INVALID_PADDING` `INVALID_COLOR` `INVALID_FONT` |
 | `3` | input missing or unreadable; output path not writable | `input` | `INPUT_NOT_FOUND` `INPUT_UNREADABLE` `OUTPUT_UNWRITABLE` |
 | `4` | conversion failed | `conversion` | `CONVERSION_ENGINE_NOT_FOUND` `CONVERSION_TIMEOUT` `CONVERSION_FAILED` |
-| `5` | signing failed | `signing` | `ENCRYPTED_PDF_UNSUPPORTED` `INVALID_PDF` `INVALID_IMAGE` `PASSPHRASE_MISSING` `CREDENTIALS_ERROR` `SIGNING_FAILED` |
+| `5` | signing or preview failed: encrypted or corrupt PDF, invalid image, credentials or passphrase problem, page could not be rendered, preview page could not be served, preview timed out | `signing` | `ENCRYPTED_PDF_UNSUPPORTED` `INVALID_PDF` `INVALID_IMAGE` `PASSPHRASE_MISSING` `CREDENTIALS_ERROR` `SIGNING_FAILED` `PREVIEW_FAILED` `PREVIEW_TIMEOUT` |
 | `1` | unexpected internal error (no traceback) | `internal` | `INTERNAL_ERROR` |
+| `130` | interrupted: Ctrl-C (prints nothing), or Cancel on the `preview --ui` page (reports `PREVIEW_CANCELLED`) | `signing` | `PREVIEW_CANCELLED` |
 
-The `category` of a JSON failure is the third column: `usage`, `input`, `conversion`, `signing` or `internal`. A run interrupted with Ctrl-C exits with `130`.
+The `category` of a JSON failure is the third column: `usage`, `input`, `conversion`, `signing` or `internal`. A run interrupted with Ctrl-C exits with `130` without printing anything; Cancel on the `preview --ui` page exits with `130` and reports `PREVIEW_CANCELLED`.
 
 ## Known limitations
 
 - Encrypted PDFs are not supported: `/Encrypt` is detected and reported as `ENCRYPTED_PDF_UNSUPPORTED`; no attempt is made to open them.
 - No TSA timestamp, no PAdES-LT/LTA, no certificate revocation check (`--pades` only switches the subfilter).
-- `convert` handles one file per run; there is no batch mode, no GUI and no server.
+- `convert` handles one file per run; there is no batch mode and no server. The only UI is the one-shot local page of `preview --ui`: it places one picture on one page and never signs.
+- `preview` shows an image signature only; a certificate signature looks exactly like the picture given with `--image`, placed the same way, so it has no preview of its own.
 - Pictures are stretched to the rectangle without keeping the aspect ratio; a visible certificate signature needs a picture (there is no default signature appearance).
 - A signature picture is a handwriting-style rendering of fonts plus perturbation, not handwriting synthesis or AI generation; every candidate is a single line of text.
 - **The one exception in dependency licensing**: PyHanko's hard dependency chain brings in `certifi` (MPL-2.0, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code). This delivery keeps PyHanko and registers `certifi` as its only non-permissive item; the owner has confirmed accepting this exception (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi`. Licence texts and copyright notices: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 (known exception) and 「附录 A」 (Appendix A).
@@ -497,8 +685,8 @@ make build
 - `make fixtures`: regenerates `tests/fixtures` (needs `soffice`).
 - `make build`: wheel + sdist into `dist/`.
 
-- Layering and bounded contexts: [docs/architecture.md](docs/architecture.md). Decision records in [docs/adr/](docs/adr/): [0001 language and stack](docs/adr/0001-language-and-stack.md), [0002 PDF signing library](docs/adr/0002-pdf-signing-library.md), [0003 LibreOffice conversion adapter](docs/adr/0003-libreoffice-conversion-adapter.md), [0004 coordinate system](docs/adr/0004-coordinate-system.md), [0005 dependency licences](docs/adr/0005-dependency-licenses.md), [0006 signature artwork generation](docs/adr/0006-signature-artwork-generation.md), [0007 bundled fonts and licences](docs/adr/0007-fonts-and-licenses.md).
-- The tests live in `tests/` at the repository root and mirror the layout of `src/penyaku`. `tests/fakes/` holds the test doubles by role (Fake / Spy / Stub). `tests/e2e/` runs the real CLI, PyHanko and LibreOffice through subprocesses and verifies the results independently with poppler (`pdfsig`, `pdfinfo`, `pdftotext`, `pdftoppm`, `pdfimages`) and `openssl cms -verify`; a case is skipped when its platform tool is missing, and on the reference machine everything runs for real.
+- Layering and bounded contexts: [docs/architecture.md](docs/architecture.md). Decision records in [docs/adr/](docs/adr/): [0001 language and stack](docs/adr/0001-language-and-stack.md), [0002 PDF signing library](docs/adr/0002-pdf-signing-library.md), [0003 LibreOffice conversion adapter](docs/adr/0003-libreoffice-conversion-adapter.md), [0004 coordinate system](docs/adr/0004-coordinate-system.md), [0005 dependency licences](docs/adr/0005-dependency-licenses.md), [0006 signature artwork generation](docs/adr/0006-signature-artwork-generation.md), [0007 bundled fonts and licences](docs/adr/0007-fonts-and-licenses.md), [0008 PDF page rendering](docs/adr/0008-pdf-page-rendering.md).
+- The tests live in `tests/` at the repository root and mirror the layout of `src/penyaku`. `tests/fakes/` holds the test doubles by role (Fake / Spy / Stub). `tests/e2e/` runs the real CLI, PyHanko, PDFium and LibreOffice through subprocesses and verifies the results independently with poppler (`pdfsig`, `pdfinfo`, `pdftotext`, `pdftoppm`, `pdfimages`) and `openssl cms -verify`; a case is skipped when its platform tool is missing, and on the reference machine everything runs for real.
 - Fixture documentation: [tests/fixtures/README.md](tests/fixtures/README.md) (every certificate and passphrase is TEST ONLY).
 - The dependency licence audit is guarded by `tests/test_dependency_licenses.py`; the dependency rules (the domain imports only the standard library, and so on) by `tests/domain/test_architecture_rules.py`. The READMEs are checked against the real CLI by `tests/gateway/cli/test_readme_consistency.py`.
 
@@ -510,7 +698,8 @@ make build
 | pypdf | 6.x | BSD-3-Clause | reading the page count and the page geometry, encryption detection |
 | pillow | 12.x | MIT-CMU | PNG/JPEG decoding, rendering the signature pictures |
 | fonttools | 4.x | MIT | font cmap glyph-coverage checks |
+| pypdfium2 | 5.x | Apache-2.0 OR BSD-3-Clause (PDFium inside: BSD-3-Clause) | page rendering for `preview` |
 
-The transitive dependencies (asn1crypto, cryptography, lxml, aiohttp, …) all carry permissive licences (MIT, Apache-2.0, BSD-3-Clause, PSF-2.0, MIT-0). **The only non-permissive item is `certifi` (MPL-2.0)**: a mandatory transitive dependency of `pyhanko-certvalidator`, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code. This delivery keeps PyHanko and registers that exception; the owner has confirmed accepting it (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi` (see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 and 「附录 A」 for the full licence text). The complete audit table (runtime + development + fonts) is in the same file.
+The transitive dependencies (asn1crypto, cryptography, lxml, aiohttp, …) all carry permissive licences (MIT, Apache-2.0, BSD-3-Clause, PSF-2.0, MIT-0). pypdfium2 has no dependencies of its own; its wheels for glibc Linux, macOS and Windows bundle only the PDFium binary, while its musl Linux wheels also bundle the GCC runtime libraries (GPL-3.0 with the GCC Runtime Library Exception, the standard terms for GCC-compiled programs), see [ADR 0008](docs/adr/0008-pdf-page-rendering.md). **The only non-permissive item is `certifi` (MPL-2.0)**: a mandatory transitive dependency of `pyhanko-certvalidator`, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code. This delivery keeps PyHanko and registers that exception; the owner has confirmed accepting it (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi` (see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 and 「附录 A」 for the full licence text). The complete audit table (runtime + development + fonts) is in the same file.
 
 **LibreOffice is an external process, not a dependency.** `convert` runs the LibreOffice executable installed on the user's machine as a subprocess; it is neither distributed with nor linked into Penyaku, so LibreOffice's own MPL-2.0 licence imposes no obligation on this project. The owner has confirmed having no objection to calling LibreOffice as a subprocess (2026-12-20).

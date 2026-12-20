@@ -49,7 +49,7 @@ class SignatureRequest:
 
     * an image always comes with a placement (and vice versa);
     * a certificate signature carries credentials; an image signature carries none;
-    * the output is never the input document itself.
+    * the output is never the input document (nor the signature image) itself.
     """
 
     source: Path
@@ -64,6 +64,10 @@ class SignatureRequest:
         if self._output_is_source():
             raise OutputConflictsWithInputError(
                 f"output must not be the input document: {self.source}"
+            )
+        if self.image is not None and reference_same_file(self.output, self.image):
+            raise OutputConflictsWithInputError(
+                f"output must not be the signature image: {self.image}"
             )
         if (self.image is None) != (self.placement is None):
             raise InvalidSignatureRequestError(

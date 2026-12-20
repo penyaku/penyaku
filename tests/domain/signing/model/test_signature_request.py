@@ -79,6 +79,15 @@ def test_output_reaching_the_input_through_a_symlink_is_refused(tmp_path):
         request(source=source, output=link)
 
 
+def test_output_must_differ_from_the_signature_image(tmp_path):
+    image = tmp_path / "signature.png"
+    image.write_bytes(b"\x89PNG")
+    with pytest.raises(OutputConflictsWithInputError) as excinfo:
+        request(source=tmp_path / "contract.pdf", output=image, image=image, placement=PLACEMENT)
+    assert excinfo.value.code == "OUTPUT_EQUALS_INPUT"
+    assert "signature image" in str(excinfo.value)
+
+
 @pytest.mark.parametrize(
     "overrides",
     [

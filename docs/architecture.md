@@ -6,7 +6,7 @@ Clean architecture + DDD, three bounded contexts, dependencies pointing inwards 
 
 | Context | Responsibility | Core model | Ports (ACL) | Adapters |
 |---|---|---|---|---|
-| `signing` | PDF signing: image signature, visible/invisible certificate signature, incremental update | `SignatureRequest`, `SignaturePlacement`, `PageGeometry`, `PdfDocument`, `CertificateCredentials`, `SecretPassphrase` | `PdfInspectorClient`, `PdfSigningClient`, `PassphrasePromptClient` | `PypdfPdfInspectorClient`, `PyHankoPdfSigningClient` (+ `CertificateLoader`, `SignatureImageStamp`), `TerminalPassphrasePromptClient` |
+| `signing` | PDF signing: image signature, visible/invisible certificate signature, incremental update; preview of a placement (composite picture, interactive local page) | `SignatureRequest`, `SignaturePlacement`, `PageGeometry`, `PdfDocument`, `CertificateCredentials`, `SecretPassphrase`, `RenderScale`, `PreviewTimeout`, `PlacementSession`, `PageImage` | `PdfInspectorClient`, `PdfSigningClient`, `PassphrasePromptClient`, `PdfPageRendererClient`, `PlacementEditorClient` | `PypdfPdfInspectorClient`, `PyHankoPdfSigningClient` (+ `CertificateLoader`, `SignatureImageStamp`), `TerminalPassphrasePromptClient`, `PdfiumPdfPageRendererClient` (+ `coordinate_grid`), `LocalHttpPlacementEditor` |
 | `conversion` | Office documents to PDF | `OfficeDocument`, `DocumentFormat`, `ConversionRequest`, `ConversionTimeout` | `DocumentConversionClient` | `LibreOfficeDocumentConversionClient` |
 | `artwork` | generating artistic signature pictures | `ArtworkText`, `ArtworkStyle`, `ArtworkColor`/`ArtworkPalette`, `ArtworkSize`, `SignatureArtworkRequest`, `ArtworkImage`/`GeneratedArtwork` | `SignatureArtworkGeneratorClient`, `ArtworkStoreClient` | `FontPerturbationArtworkGenerator` (+ `font_library`, `perturbation_renderer`), `PngArtworkStoreClient` |
 | `common` (shared kernel) | purely technical content only | — | — | `CoreCliError` and the input/output path errors, `reference_same_file`, `translated_read_errors` |
@@ -15,8 +15,9 @@ How the contexts relate:
 
 - The three business contexts **never import each other and share no business model** (guarded by `tests/domain/test_architecture_rules.py`).
 - "Generate a signature picture → sign → convert" is a **composition of a process**, not a shared model: `generate` produces file paths and `sign --image` consumes file paths; the composition happens on the CLI caller's side. The only things shared are primitive types such as file paths and the technical exceptions of `domain/common`.
+- `preview` belongs to `signing`, not to a context of its own: it shows a `SignaturePlacement` on a page and reuses `PageGeometry`, the placement rules and the stamping of an image signature. Contexts may not import each other (see below), so a separate context would have had to duplicate that model.
 - The shared kernel is deliberately minimal: only the exception base class and two purely technical helpers, no business concept at all. Both `signing` and `conversion` need technical rules such as "the output must not be the input" and "the input cannot be read", so they live in the kernel instead of being copied into each context.
-- The three contexts are all **downstream in a Customer/Supplier relationship**: PDF is the Published Language (ISO 32000) and `signing` talks to it through an ACL (PyHanko/pypdf); LibreOffice, the font files and the terminal are external systems, isolated behind ACLs.
+- The three contexts are all **downstream in a Customer/Supplier relationship**: PDF is the Published Language (ISO 32000) and `signing` talks to it through an ACL (PyHanko/pypdf, plus PDFium for rendering); LibreOffice, the font files, the terminal and the browser are external systems, isolated behind ACLs.
 
 ## 2. Layering and directories
 
@@ -24,14 +25,18 @@ How the contexts relate:
 src/penyaku/
 ├── __init__.py  __main__.py
 ├── composition.py                 # composition root: the only place that instantiates concrete adapters
-├── config/                        # environment variables, defaults, soffice path resolution, default timeout
+├── config/                        # environment variables, defaults, soffice path resolution, default timeout,
+│                                  # defaults of the preview page (host, port, browser)
 ├── assets/fonts/<family>/         # bundled OFL fonts + OFL.txt (package data, shipped in the wheel)
+├── assets/preview/                # placement_editor.html: the self-contained page of `preview --ui` (package data)
 ├── domain/                        # standard library only + domain-internal imports (guarded by the AST test)
 │   ├── common/                    # shared kernel: errors.py / paths.py / io_errors.py
 │   ├── signing/
-│   │   ├── model/                 # page_geometry, signature_placement, pdf_document, credentials, signature_request
-│   │   ├── application/           # the SignPdf use case + param/ (SignPdfParam, SignedPdf)
-│   │   ├── acl/                   # pdf_clients.py: PdfInspectorClient / PdfSigningClient / PassphrasePromptClient
+│   │   ├── model/                 # page_geometry, signature_placement, pdf_document, credentials, signature_request,
+│   │   │                          # render_scale, preview_timeout, page_image, placement_session
+│   │   ├── application/           # the SignPdf and PreviewSignaturePlacement use cases + param/
+│   │   ├── acl/                   # pdf_clients.py: PdfInspectorClient / PdfSigningClient / PassphrasePromptClient /
+│   │   │                          # PdfPageRendererClient / PlacementEditorClient
 │   │   └── errors.py
 │   ├── conversion/
 │   │   ├── model/                 # office_document, conversion_request
@@ -46,7 +51,8 @@ src/penyaku/
 ├── infrastructure/
 │   └── impl/core/                 # mirrors domain one to one
 │       ├── common/                # atomic_output (temporary file + rename)
-│       ├── signing/acl/           # pdf_inspector (pypdf), pdf_signer (PyHanko), signature_appearance, certificate_loader, passphrase_prompt
+│       ├── signing/acl/           # pdf_inspector (pypdf), pdf_signer (PyHanko), signature_appearance, certificate_loader, passphrase_prompt,
+│       │                          # pdf_page_renderer (PDFium), coordinate_grid, local_placement_editor (http.server page)
 │       ├── conversion/acl/        # libreoffice_converter
 │       └── artwork/acl/           # font_perturbation_generator, perturbation_renderer, font_library, png_artwork_store
 └── gateway/cli/                   # argparse entry point
@@ -55,7 +61,7 @@ src/penyaku/
     ├── passphrase.py              # --password-file / --password-env → SecretPassphrase
     ├── presenter.py               # human / JSON output, stdout/stderr separation
     ├── error_mapper.py            # exception → (code, category, exit status)
-    └── commands/                  # sign.py / convert.py / generate.py: arguments → use case input → result
+    └── commands/                  # sign.py / convert.py / generate.py / preview.py: arguments → use case input → result
 ```
 
 Direction of the dependencies (source code):
@@ -79,13 +85,13 @@ gateway/cli ──► composition ──► infrastructure/impl ──► domain
 | `domain/common` as the explicit shared kernel | `domain/common`: only the technical exception base class + two purely technical helpers |
 | `${business}.model.ts` / `.service.ts` / `.acl.ts` | `model/<business>.py`, `application/<use_case>.py`, `acl/<business>_clients.py`; file names in snake_case |
 | Models have behaviour, value objects are immutable, entity/VO/aggregate are distinguished | `@dataclass(frozen=True)` value objects + `__post_init__` guarding the invariants; `PdfDocument` entity; `SignatureRequest` / `SignatureArtworkRequest` aggregate roots |
-| ACLs end in `Client` and are named after the business | `PdfInspectorClient`, `PdfSigningClient`, `DocumentConversionClient`, `SignatureArtworkGeneratorClient`, `ArtworkStoreClient`, `PassphrasePromptClient` (`typing.Protocol`) |
-| The application layer stays thin, method names use business vocabulary | `SignPdf.sign`, `ConvertToPdf.convert`, `GenerateSignatureArtwork.generate` |
+| ACLs end in `Client` and are named after the business | `PdfInspectorClient`, `PdfSigningClient`, `DocumentConversionClient`, `SignatureArtworkGeneratorClient`, `ArtworkStoreClient`, `PassphrasePromptClient`, `PdfPageRendererClient`, `PlacementEditorClient` (`typing.Protocol`) |
+| The application layer stays thin, method names use business vocabulary | `SignPdf.sign`, `ConvertToPdf.convert`, `GenerateSignatureArtwork.generate`, `PreviewSignaturePlacement.preview`, `PreviewSignaturePlacement.choose_placement` |
 | infrastructure/impl/core mirrors domain | `infrastructure/impl/core/<context>/acl/` |
 | impl/application **export instances, not classes** | In Python construction needs runtime configuration (the soffice path, wiring the ports), which maps to: **classes are instantiated only in `composition.py`** and no other module imports a concrete implementation (guarded by the AST test); the use case classes are not instantiated directly by the gateway either |
 | The gateway protocol adapter layer only validates and assembles | `gateway/cli/commands/*`: arguments → domain objects → use case input; the presenter is responsible for the output; the exit code mapping is centralised in `error_mapper.py` |
 | Tests live in the root `test/` and mirror the structure | `tests/` mirrors `src/penyaku`; `tests/fakes/` holds the doubles; `tests/e2e/` runs the real CLI |
-| Doubles classified as Dummy/Stub/Spy/Mock/Fake | `FakePdfInspectorClient` (Fake), `SpyPdfSigningClient` (Spy), `StubPassphrasePromptClient` (Stub), `SpyDocumentConversionClient`, `SpySignatureArtworkGenerator`, `SpyArtworkStore` |
+| Doubles classified as Dummy/Stub/Spy/Mock/Fake | `FakePdfInspectorClient`, `FakePdfPageRendererClient` (Fake), `SpyPdfSigningClient` (Spy), `StubPassphrasePromptClient`, `StubPlacementEditorClient` (Stub), `SpyDocumentConversionClient`, `SpySignatureArtworkGenerator`, `SpyArtworkStore` |
 | Do not widen exports lightly | No visibility was relaxed for the tests; the tests drive the code only through the public API and the CLI entry point |
 
 ## 4. Domain model and invariants
@@ -98,7 +104,10 @@ gateway/cli ──► composition ──► infrastructure/impl ──► domain
 - `PdfDocument(path, page_geometries)`: an entity with at least one page; `geometry_for(page)` raises `PageOutOfRangeError` for a page that does not exist. An encrypted PDF never becomes a `PdfDocument` (it is rejected during inspection).
 - `CertificateCredentials`: either PKCS#12 or (certificate + private key), anything else is rejected.
 - `SecretPassphrase`: `__slots__` + `repr`/`str` always `********`; only `reveal()` returns the text.
-- `SignatureRequest` (aggregate root): image ⇔ placement; no credentials and no image → rejected; `kind` follows from whether credentials are present (`IMAGE` / `CERTIFICATE`), visibility from the placement; the output must not be the input (symlinks/`samefile` included); `ensure_placeable_on(document)` guards "the page exists + the rectangle lies on the page".
+- `SignatureRequest` (aggregate root): image ⇔ placement; no credentials and no image → rejected; `kind` follows from whether credentials are present (`IMAGE` / `CERTIFICATE`), visibility from the placement; the output must not be the input, nor the signature image (symlinks/`samefile` included); `ensure_placeable_on(document)` guards "the page exists + the rectangle lies on the page".
+- `RenderScale(value)`: pixels per point, finite, `> 0` and at most 8 (`INVALID_SCALE` otherwise); `PreviewTimeout(seconds)`: finite and `> 0` (`INVALID_TIMEOUT` otherwise).
+- `SignaturePlacement.centered_on(page, geometry, image_size, width=150)`: the rectangle the interactive preview starts from — `width` points wide, as tall as the picture's proportions, centred on the displayed page, both sides shrinking together when it would not fit.
+- `PlacementSession`: what an interactive editor gets — the document, the 1-based page, its `PageGeometry`, the image, the starting placement and the scale; `PageImage`/`PageImageSize`: a rendered page as PNG bytes and pixel sizes.
 
 ### conversion
 
@@ -123,6 +132,9 @@ gateway/cli ──► composition ──► infrastructure/impl ──► domain
 | `PdfSigningClient.stamp_image(request, document)` | `PyHankoPdfSigningClient.stamp_image` | `IncrementalPdfFileWriter` + `/Stamp` annotation + appearance form (with the inverse rotation `/Matrix`) → atomic write |
 | `PdfSigningClient.sign_with_certificate(request, document, passphrase)` | `PyHankoPdfSigningClient.sign_with_certificate` | `CertificateLoader` loads the credentials → `PdfSigner` (explicit `subfilter`) → when visible, `SignatureImageStampStyle` serves as the appearance → field names `Signature2`, `Signature3`… → atomic write |
 | `PassphrasePromptClient.ask_passphrase()` | `TerminalPassphrasePromptClient` | not a TTY → `PassphraseRequiredError`; the `getpass` prompt goes to stderr |
+| `PdfPageRendererClient.render_page(path, page, scale) -> PageImage` | `PdfiumPdfPageRendererClient` | PDFium (pypdfium2) rasterises the page as displayed (CropBox, then `/Rotate`) at `scale` pixels per point; `PreviewFailedError` when PDFium cannot render |
+| `PdfPageRendererClient.render_stamped_page(request, document, scale, grid) -> PageImageSize` | `PdfiumPdfPageRendererClient` | stamps the image on a temporary copy with `PyHankoPdfSigningClient.stamp_image` (the code path of `sign --image`), rasterises that page, optionally draws the coordinate grid, writes `request.output` atomically; `signature_image_size` reads a picture's pixel size through the same `load_signature_image` the signer uses |
+| `PlacementEditorClient.choose_placement(session, timeout) -> SignaturePlacement` | `LocalHttpPlacementEditor` | one-shot `ThreadingHTTPServer` on `host:port` (default `127.0.0.1`, OS-chosen port) serving the bundled page, the page picture, the signature picture and `/confirm`, `/cancel`; prints the URL on stderr, opens a browser when a desktop session exists, blocks on an `Event` (or the timeout); the handler validates a confirmed rectangle with `SignaturePlacement.ensure_within`; loopback binds refuse foreign `Host` headers, other binds require a per-run random token in every URL |
 | `DocumentConversionClient.convert_to_pdf(request, timeout) -> page_count` | `LibreOfficeDocumentConversionClient` | own temporary directory + own profile; `start_new_session=True`, `killpg` on timeout; checks `%PDF-` and parseability |
 | `SignatureArtworkGeneratorClient.generate(request) -> GeneratedArtwork` | `FontPerturbationArtworkGenerator` | loads the font chain → `resolve_glyphs` (missing-glyph fallback/rejection) → renders one PNG per candidate seed |
 | `ArtworkStoreClient.save(image, target)` | `PngArtworkStoreClient` | reuses `write_atomically` |
@@ -131,7 +143,7 @@ The adapter boundary translates third-party exceptions into domain exceptions (`
 
 ## 6. Composition root
 
-`composition.py` is the only place that instantiates concrete classes: `build_sign_pdf()`, `build_convert_to_pdf(settings)`, `build_generate_signature_artwork()`. `gateway/cli/commands/*` call only these factories to get the use cases; the tests build the use cases directly with fake ports. `config/settings.py` only holds the environment variable source (`PENYAKU_SOFFICE`) and the default (timeout 120 s); the soffice lookup order (argument > environment variable > PATH/usual installation locations) lives in `config/soffice.py`, which the conversion adapter calls.
+`composition.py` is the only place that instantiates concrete classes: `build_sign_pdf()`, `build_convert_to_pdf(settings)`, `build_generate_signature_artwork()`, `build_preview_signature_placement(settings)`. `gateway/cli/commands/*` call only these factories to get the use cases; the tests build the use cases directly with fake ports. `build_preview_signature_placement` gives the renderer the same signer class `sign` uses, so the composite and the signature cannot drift apart. `config/settings.py` holds the environment variable source (`PENYAKU_SOFFICE`), the default (timeout 120 s) and the defaults of the preview page (`127.0.0.1`, port 0 = chosen by the operating system, open a browser); the soffice lookup order (argument > environment variable > PATH/usual installation locations) lives in `config/soffice.py`, which the conversion adapter calls.
 
 ## 7. Flows
 
@@ -147,6 +159,13 @@ The adapter boundary translates third-party exceptions into domain exceptions (`
 1. CLI: `OfficeDocument.from_path` → `ConversionRequest` → `ConvertToPdfParam(request, timeout)`.
 2. The use case only calls `convert_to_pdf(request, timeout)`, which returns `ConvertedPdf(source, output, page_count)`.
 3. Adapter: copies the input into a temporary directory (keeping its name) → `soffice --headless --norestore -env:UserInstallation=file://<tmp>/profile --convert-to pdf --outdir <tmp> <copy>` → validates the output → lands it atomically at the target path.
+
+### Previewing a placement
+
+1. CLI: `INPUT`, `--page`, `--image` and the rectangle → either `PreviewParam(SignatureRequest(output = the PNG), scale, grid)` or, with `--ui`, `ChoosePlacementParam(source, page, image, placement?, scale, timeout?)` plus the page settings (`--host`, `--port`, `--no-open`).
+2. `PreviewSignaturePlacement.preview`: `inspector.inspect(source)` → `request.ensure_placeable_on(document)` (the guards of `SignPdf`) → `page_renderer.render_stamped_page(...)`, which stamps and rasterises and writes the PNG atomically.
+3. `PreviewSignaturePlacement.choose_placement`: `inspect` → `geometry_for(page)` → the given placement, or `SignaturePlacement.centered_on` from the picture's pixel size → `ensure_within` → `placement_editor.choose_placement(PlacementSession, timeout)` → the answer is checked with `ensure_within` again, because the editor is an outside (HTTP) boundary.
+4. The presenter prints the composite's path or its JSON, or the confirmed placement as `sign` arguments or JSON. Cancel raises `PreviewCancelledError` (exit 130), an expired `--timeout` `PreviewTimedOutError` (exit 5).
 
 ### Generating a signature picture
 
@@ -177,6 +196,8 @@ a = (TR_u.x - TL_u.x)/w b = (TR_u.y - TL_u.y)/w
 
 The e2e tests verify with `pdftoppm -r 72` (1 px = 1 pt, `-cropbox` when needed) that for R=0/90/180/270 and on pages with a CropBox offset the picture always lands exactly in the given visual rectangle and the top and bottom halves are not swapped.
 
+`preview` adds no second mapping. The composite is produced by stamping first and rasterising the stamped page, so the picture is whatever the formulas above yield, rendered by PDFium; the e2e tests compare it with `pdftoppm -r 144` of the PDF that `sign` wrote (same pixels inside the rectangle on plain, rotated and CropBox-offset pages). The interactive page positions the picture in the browser with `px = pt × scale` (`--scale`, default 2) on a render of the plain page, and the server applies `SignaturePlacement.ensure_within` to the confirmed rectangle — the same function `sign` calls.
+
 ## 9. Perturbation rendering of signature pictures and determinism
 
 `perturbation_renderer.render_signature(glyphs, profile, seed, palette, size, padding)` is a pure function:
@@ -198,17 +219,19 @@ Domain error classes carry only a stable `code` (a class attribute, or an instan
 
 | Category | Exit code | Error classes |
 |---|---|---|
-| usage | 2 | `CliUsageError`, `InvalidSignatureRequestError`, `InvalidSignaturePlacementError`, `PageOutOfRangeError`, `PlacementOutOfBoundsError`, `OutputConflictsWithInputError`, `UnsupportedDocumentFormatError`, `InvalidConversionTimeoutError`, every `ArtworkError` |
+| usage | 2 | `CliUsageError`, `InvalidSignatureRequestError`, `InvalidSignaturePlacementError`, `PageOutOfRangeError`, `PlacementOutOfBoundsError`, `OutputConflictsWithInputError`, `UnsupportedDocumentFormatError`, `InvalidConversionTimeoutError`, `InvalidRenderScaleError`, `InvalidPreviewTimeoutError`, every `ArtworkError` |
 | input | 3 | `InputNotFoundError`, `InputUnreadableError`, `OutputUnwritableError` |
 | conversion | 4 | subclasses of `ConversionError` |
-| signing | 5 | subclasses of `SigningError` |
+| signing | 5 | subclasses of `SigningError` (including `PreviewFailedError` and `PreviewTimedOutError`) |
+| signing | 130 | `PreviewCancelledError`: the human backed out of the interactive preview |
 | internal | 1 | any other exception (the `except Exception` of the CLI boundary, no traceback) |
 
-`argparse`'s `error()` is overridden to raise `CliUsageError`, so argument errors also produce the uniform JSON under `--json`.
+`argparse`'s `error()` is overridden to raise `CliUsageError`, so argument errors also produce the uniform JSON under `--json`. Ctrl-C never reaches the table: `main` returns 130 without printing anything.
 
 ## 11. Test strategy
 
 - **Unit tests (fast, no external processes)**: every legal and illegal combination of the domain value objects/aggregates; the mapping table of `PageGeometry` for four rotations × CropBox; the application use cases with Fake/Spy ports verifying call arguments, order and retries; CLI parsing/passphrase sources/error mapping/presenter with `capsys` asserting the stdout/stderr separation and the JSON schema; the pure-function parts of the adapters (the appearance matrix, each failure branch of credential loading).
 - **Architecture rules**: AST checks that `domain` imports only the standard library and `domain` internals, that the three contexts do not import each other, that `application` has no technical dependencies, that only `composition.py` wires `infrastructure` and that `gateway` touches no third-party library; the shared kernel is limited to four files.
+- **Preview**: the use case with fake ports (the request handed to the renderer carries the placement `SignPdf` stamps; a centred default; cancel and timeout pass through), the PDFium renderer against the fixtures (displayed size × scale on plain, rotated and CropBox pages; the stamp at the pixels `sign`'s e2e test finds; the grid's lines and labels), the page server in-process through `urllib` with a proxy-less opener (the four endpoints and nothing else, refused confirmations keep the session open, the `Host` check of loopback binds, the token of other binds, timeout, a taken port).
 - **Licence audit**: `tests/test_dependency_licenses.py` reads `uv.lock` + the installed metadata and asserts that every dependency is permissively licensed (`certifi` being the one explicitly registered exception).
-- **End to end (real CLI subprocesses)**: PyHanko signing + poppler `pdfsig` verification (raw output kept), `openssl cms -verify` cross-checks, `pdftoppm` pixel-level position/orientation checks, double signatures and the incremental prefix, six Office formats, soffice arguments/environment variable/missing/timeout/engine failure/concurrency, six styles × four kinds of text, determinism, seed differences, user font fallback, `--list-styles`, fonts in the wheel, the generate → sign chain, reproducibility of the sample pictures.
+- **End to end (real CLI subprocesses)**: the `preview` composite against poppler's `pdftoppm` rendering of the signed PDF (pixel for pixel on plain, rotated and CropBox-offset pages), and `preview --ui` as a real process whose URL is read from stderr and whose endpoints are driven with `urllib` (confirm → JSON and exit 0, cancel → 130, out-of-bounds POST refused, `--timeout`, SIGINT, the token of a non-loopback bind); PyHanko signing + poppler `pdfsig` verification (raw output kept), `openssl cms -verify` cross-checks, `pdftoppm` pixel-level position/orientation checks, double signatures and the incremental prefix, six Office formats, soffice arguments/environment variable/missing/timeout/engine failure/concurrency, six styles × four kinds of text, determinism, seed differences, user font fallback, `--list-styles`, fonts in the wheel, the generate → sign chain, reproducibility of the sample pictures.

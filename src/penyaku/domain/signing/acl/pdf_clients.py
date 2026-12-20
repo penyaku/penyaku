@@ -1,7 +1,7 @@
-"""Ports (ACL interfaces) the signing use case depends on.
+"""Ports (ACL interfaces) the signing use cases depend on.
 
-The use case only sees these Protocols; concrete PyHanko/pypdf/terminal
-adapters live in ``infrastructure/impl/core/signing/acl``.
+The use cases only see these Protocols; concrete PyHanko/pypdf/PDFium/terminal/local
+page adapters live in ``infrastructure/impl/core/signing/acl``.
 """
 
 from __future__ import annotations
@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import Protocol
 
 from penyaku.domain.signing.model.credentials import SecretPassphrase
+from penyaku.domain.signing.model.page_image import PageImage, PageImageSize
 from penyaku.domain.signing.model.pdf_document import PdfDocument
+from penyaku.domain.signing.model.placement_session import PlacementSession
+from penyaku.domain.signing.model.preview_timeout import PreviewTimeout
+from penyaku.domain.signing.model.render_scale import RenderScale
+from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureRequest
 
 
@@ -55,4 +60,55 @@ class PassphrasePromptClient(Protocol):
 
     def ask_passphrase(self) -> SecretPassphrase:
         """Return the passphrase; raise ``PassphraseRequiredError`` when nobody can be asked."""
+        ...
+
+
+class PdfPageRendererClient(Protocol):
+    """Renders pages as the viewer displays them (CropBox applied, then ``/Rotate``)."""
+
+    def signature_image_size(self, image_path: Path) -> tuple[int, int]:
+        """Pixel width and height of a PNG/JPEG signature image.
+
+        Raises ``InputNotFoundError``/``InputUnreadableError`` when the file cannot be
+        read and ``InvalidSignatureImageError`` when it is not a PNG or JPEG.
+        """
+        ...
+
+    def render_page(self, pdf_path: Path, page: int, scale: RenderScale) -> PageImage:
+        """Render a 1-based page at ``scale`` pixels per point and return it as PNG.
+
+        Raises ``PreviewFailedError`` when the page cannot be rendered.
+        """
+        ...
+
+    def render_stamped_page(
+        self,
+        request: SignatureRequest,
+        document: PdfDocument,
+        scale: RenderScale,
+        grid: bool,
+    ) -> PageImageSize:
+        """Write ``request.output`` as a PNG of ``request.placement.page`` with the image stamped.
+
+        The image goes through the same stamping as an image signature (and nothing
+        else: no cryptographic signature), so the picture shows exactly what
+        ``PdfSigningClient.stamp_image`` produces. With ``grid`` a coordinate grid
+        labelled in points and the rectangle's outline are drawn over the page.
+        The output is written atomically; ``INPUT`` is never modified.
+        """
+        ...
+
+
+class PlacementEditorClient(Protocol):
+    """Shows the page and lets a human move the signature image to its final place."""
+
+    def choose_placement(
+        self, session: PlacementSession, timeout: PreviewTimeout | None
+    ) -> SignaturePlacement:
+        """Block until the placement is confirmed and return it.
+
+        Raises ``PreviewCancelledError`` when the human cancels,
+        ``PreviewTimedOutError`` when ``timeout`` expires first and
+        ``PreviewFailedError`` when the editor cannot be presented.
+        """
         ...

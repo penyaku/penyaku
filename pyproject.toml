@@ -1,7 +1,7 @@
 [project]
 name = "penyaku"
-version = "0.1.0"
-description = "Penyaku: sign PDFs (image or certificate), convert Office documents to PDF, generate signature artwork"
+version = "0.2.0"
+description = "Penyaku: sign PDFs (image or certificate), preview a signature placement, convert Office documents to PDF, generate signature artwork"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
@@ -11,6 +11,7 @@ dependencies = [
     "pypdf>=6,<7",
     "fonttools>=4.50,<5",
     "pillow>=11,<13",
+    "pypdfium2>=5.15,<6",
 ]
 
 [project.scripts]

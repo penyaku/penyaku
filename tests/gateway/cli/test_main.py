@@ -64,3 +64,20 @@ def test_locked_key_prompts_on_the_terminal_and_keeps_the_passphrase_out_of_ever
     assert prompt and "Passphrase" in prompt[0]
     assert "test-only-passphrase" not in captured.out + captured.err
     assert (tmp_path / "out.pdf").is_file()
+
+
+def test_cancelled_preview_exits_130_and_reports_the_stable_code(monkeypatch, capsys):
+    from penyaku.domain.signing.errors import PreviewCancelledError
+
+    def cancel(args):
+        raise PreviewCancelledError("the placement was cancelled: no position was chosen")
+
+    monkeypatch.setattr("penyaku.gateway.cli.main.run_preview", cancel)
+    assert main(["preview", "a.pdf", "--image", "i.png", "--page", "1", "--ui", "--json"]) == 130
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "ok": False,
+        "command": "preview",
+        "error": {"code": "PREVIEW_CANCELLED", "category": "signing", "message": "the placement was cancelled: no position was chosen"},
+    }
+    assert captured.err == "penyaku preview: error: the placement was cancelled: no position was chosen\n"

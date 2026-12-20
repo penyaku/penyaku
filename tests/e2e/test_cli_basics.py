@@ -12,7 +12,7 @@ FAILURE_KEYS = {"ok", "command", "error"}
 def test_help_and_version(run_cli):
     top = run_cli("--help")
     assert top.exit_code == 0 and top.stderr == ""
-    for command in ("sign", "convert", "generate"):
+    for command in ("sign", "convert", "generate", "preview"):
         assert command in top.stdout
         help_result = run_cli(command, "--help")
         assert help_result.exit_code == 0, help_result
@@ -21,7 +21,7 @@ def test_help_and_version(run_cli):
         assert "exit codes" in help_result.stdout
     version = run_cli("--version")
     assert version.exit_code == 0
-    assert version.stdout == "penyaku 0.1.0\n"
+    assert version.stdout == "penyaku 0.2.0\n"
 
 
 def test_sign_help_documents_the_coordinate_contract(run_cli):
@@ -66,7 +66,10 @@ def test_json_usage_failure_for_parse_errors(run_cli):
 
 def test_exit_code_table_is_explained_by_help(run_cli):
     out = run_cli("--help").stdout
-    for status, meaning in (("0", "success"), ("2", "usage error"), ("3", "input missing"), ("4", "conversion failed"), ("5", "signing failed"), ("1", "unexpected internal error")):
+    for status, meaning in (
+        ("0", "success"), ("2", "usage error"), ("3", "input missing"), ("4", "conversion failed"),
+        ("5", "signing or preview failed"), ("1", "unexpected internal error"), ("130", "interrupted"),
+    ):
         assert f"{status}  {meaning}" in out
 
 

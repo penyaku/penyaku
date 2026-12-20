@@ -310,7 +310,7 @@ def test_bundled_fonts_and_their_licenses_are_present_and_registered():
         assert style.cjk_font in families and style.latin_font in families
 
 
-def test_wheel_contains_the_font_assets(tmp_path):
+def test_wheel_contains_the_bundled_assets(tmp_path):
     if shutil.which("uv") is None:
         pytest.skip("uv not installed")
     project = Path(__file__).resolve().parents[2]
@@ -324,6 +324,7 @@ def test_wheel_contains_the_font_assets(tmp_path):
     for font in BUNDLED_FONTS:
         assert f"penyaku/assets/fonts/{font.directory}/{font.file_name}" in names
         assert f"penyaku/assets/fonts/{font.directory}/OFL.txt" in names
+    assert "penyaku/assets/preview/placement_editor.html" in names
 
 
 # --- the chain: generate → sign → PDF -----------------------------------------------------------------------------

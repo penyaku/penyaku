@@ -26,6 +26,8 @@ from penyaku.domain.conversion.errors import (
 from penyaku.domain.signing.errors import (
     CertificateCredentialsError,
     InvalidPdfError,
+    InvalidPreviewTimeoutError,
+    InvalidRenderScaleError,
     InvalidSignatureImageError,
     InvalidSignaturePlacementError,
     InvalidSignatureRequestError,
@@ -34,6 +36,9 @@ from penyaku.domain.signing.errors import (
     PdfEncryptedError,
     PdfSigningFailedError,
     PlacementOutOfBoundsError,
+    PreviewCancelledError,
+    PreviewFailedError,
+    PreviewTimedOutError,
 )
 from penyaku.domain.signing.model.page_geometry import PageBox, PageGeometry
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
@@ -91,3 +96,18 @@ def test_unexpected_exceptions_are_internal_errors():
 def test_failure_message_is_the_domain_message():
     assert failure_message(InputNotFoundError("input PDF not found: /x")) == "input PDF not found: /x"
     assert failure_message(CliUsageError("bad option")) == "bad option"
+
+
+@pytest.mark.parametrize(
+    ("error", "category", "status", "code"),
+    [
+        (InvalidRenderScaleError("x"), "usage", 2, "INVALID_SCALE"),
+        (InvalidPreviewTimeoutError("x"), "usage", 2, "INVALID_TIMEOUT"),
+        (PreviewFailedError("x"), "signing", 5, "PREVIEW_FAILED"),
+        (PreviewTimedOutError("x"), "signing", 5, "PREVIEW_TIMEOUT"),
+        (PreviewCancelledError("x"), "signing", 130, "PREVIEW_CANCELLED"),
+    ],
+)
+def test_preview_errors_map_to_categories_and_exit_codes(error, category, status, code):
+    failure = map_failure(error)
+    assert (failure.code, failure.category, int(failure.exit_status)) == (code, category, status)
