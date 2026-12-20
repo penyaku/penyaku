@@ -1,209 +1,516 @@
 # Penyaku
 
-e-signature 的命令行核心：**签署 PDF**（图片签 / 证书签）、**Office 转 PDF**、**生成艺术签名图**。三条命令都遵循同一套约定：结果走 stdout、人类可读状态与错误走 stderr、`--json` 输出单个 JSON 对象、退出码稳定。GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
+English | [简体中文](README_ZH.md)
 
-```
-penyaku generate "张伟" --seed 2024 --out-dir ./sig        # 1. 生成签名图（透明 PNG）
-penyaku convert contract.docx                              # 2. （可选）Office → PDF
-penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
-    --page 1 --x 400 --y 700 --width 150 --height 60        # 3. 贴到 PDF 指定位置
-penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt   # 4. （可选）加数字签名
-```
+> Keep both READMEs in step: whenever the command surface changes (options, help text, output, exit codes), update `README.md` and `README_ZH.md` together. `tests/gateway/cli/test_readme_consistency.py` compares the command output documented here with the real CLI.
 
-- Python 3.12，`uv` 管理，PyHanko 签署，pypdf 读取，Pillow + 随包 OFL 字体渲染签名图，LibreOffice 转换。
-- 纯本地离线运行，无网络请求；`generate` 对同一 seed 字节级可复现。
-- 许可：MIT（本项目）。依赖与字体许可见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+Penyaku is the command-line core of an e-signature product. It has three functions: **sign PDFs** (with a picture or with a certificate), **convert Office documents to PDF** and **generate artistic signature pictures**. All three commands follow the same conventions: results go to stdout, human-readable status and errors go to stderr, `--json` prints a single JSON object, and exit codes are stable. A GUI or a service only has to run `penyaku` as a black-box process.
 
-## 安装与验证
+Typical flow:
 
 ```sh
-uv sync --locked      # 按 uv.lock 精确安装（含 dev 依赖）
-make verify           # uv sync --locked + pytest + uv build，一条命令验证全部
+penyaku generate "张伟" --seed 2024 --out-dir ./sig
+penyaku convert contract.docx
+penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
+    --page 1 --x 400 --y 700 --width 150 --height 60
+penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 ```
 
-构建产物在 `dist/`（wheel + sdist）。`convert` 需要本机安装 LibreOffice（`soffice`），`sign`/`generate` 不需要任何外部程序。
+1. Generate a signature picture (a transparent PNG).
+2. Optional: convert an Office document to PDF.
+3. Stamp the picture onto the PDF at the given position.
+4. Optional: add a digital signature.
 
-## 命令
+- Python 3.12, managed with `uv`. PyHanko signs, pypdf reads, Pillow and the bundled OFL fonts render the signature pictures, LibreOffice converts.
+- Runs locally and offline with no network requests; `generate` is byte-for-byte reproducible for a given seed.
+- Licence: MIT for this project. Dependency and font licences: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-### `penyaku sign` — 签署 PDF
+## Installation and verification
 
-```text
-usage: penyaku sign [-h] [--json] [-o PATH] [--page N] [--x PT] [--y PT] [--width PT] [--height PT]
-                     [--image PATH] [--invisible] [--pkcs12 PATH] [--cert PATH] [--key PATH]
-                     [--password-file PATH] [--password-env VAR] [--name NAME] [--location LOCATION]
-                     [--reason REASON] [--contact-info INFO] [--pades] INPUT
+Penyaku is **not published on PyPI yet**, so there is nothing to `pip install`: run it from a source checkout of this repository.
+
+```sh
+uv sync --locked
+uv run penyaku --version
+uv run penyaku generate --list-styles
+make verify
+uv build
 ```
 
-三种签署方式：
+- `uv sync --locked` installs exactly what `uv.lock` pins, dev dependencies included.
+- `uv run penyaku …` runs the CLI inside that virtual environment (with the environment active, the plain `penyaku` command behaves the same).
+- `make verify` runs `uv sync --locked`, `pytest` and `uv build`: one command that checks everything. End-to-end cases that need LibreOffice, poppler or OpenSSL are skipped when the tool is missing.
+- `uv build` (also the last step of `make verify`) puts the wheel and the sdist into `dist/`.
 
-| 方式 | 参数 | 效果 |
+`convert` needs LibreOffice (`soffice`) installed on the machine; `sign` and `generate` need no external program.
+
+## Commands
+
+Every subsection first shows the complete `--help` output of the command, captured at a terminal width of 80 columns (argparse wraps its help to the terminal width), and then explains what the help text does not say.
+
+### `penyaku` — the top level
+
+```console
+$ penyaku --version
+penyaku 0.1.0
+```
+
+```console
+$ penyaku --help
+usage: penyaku [-h] [--json] [--version] COMMAND ...
+
+Penyaku: sign PDFs (image or certificate), convert Office documents to PDF and generate signature artwork. Errors go to stderr, results to stdout.
+
+positional arguments:
+  COMMAND
+    sign      sign a PDF with an image, a certificate, or both
+    convert   convert an Office document to PDF with LibreOffice
+    generate  generate signature artwork (artistic signature pictures) from a
+              name
+
+options:
+  -h, --help  show this help message and exit
+  --json      print the result (or the failure) as a single JSON object on
+              stdout
+  --version   show program's version number and exit
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  1  unexpected internal error
+```
+
+`--json` is accepted before or after the subcommand: `penyaku --json sign …` and `penyaku sign --json …` are the same.
+
+### `penyaku sign` — sign a PDF
+
+```console
+$ penyaku sign --help
+usage: penyaku sign [-h] [--json] [-o PATH] [--page N] [--x PT] [--y PT]
+                    [--width PT] [--height PT] [--image PATH] [--invisible]
+                    [--pkcs12 PATH] [--cert PATH] [--key PATH]
+                    [--password-file PATH] [--password-env VAR] [--name NAME]
+                    [--location LOCATION] [--reason REASON]
+                    [--contact-info INFO] [--pades]
+                    INPUT
+
+Write a signed copy of INPUT (INPUT itself is never modified).
+
+positional arguments:
+  INPUT                 PDF document to sign
+
+options:
+  -h, --help            show this help message and exit
+  --json                print the result (or the failure) as a single JSON
+                        object on stdout
+  -o PATH, --output PATH
+                        output PDF (default: <INPUT stem>.signed.pdf next to
+                        INPUT); must not be INPUT
+  --name NAME           signer name written into the signature dictionary
+  --location LOCATION   signing location
+  --reason REASON       signing reason
+  --contact-info INFO   signer contact information
+  --pades               use the PAdES subfilter ETSI.CAdES.detached (default:
+                        adbe.pkcs7.detached)
+
+placement:
+  signature rectangle, required with --image
+
+  --page N              1-based page number
+  --x PT                left edge, points from the visible page's left
+  --y PT                top edge, points from the visible page's top
+  --width PT            rectangle width in points (> 0)
+  --height PT           rectangle height in points (> 0)
+  --image PATH          PNG (transparency supported) or JPEG drawn in the
+                        rectangle, stretched to fill it
+  --invisible           certificate signature with nothing drawn; excludes
+                        --image and the placement options
+
+credentials:
+  certificate signature: one of the two forms
+
+  --pkcs12 PATH         PKCS#12/PFX file with certificate and private key
+  --cert PATH           PEM certificate (leaf first, then the chain)
+  --key PATH            PEM private key, encrypted or not
+
+passphrase:
+  where the private key's passphrase comes from (mutually exclusive)
+
+  --password-file PATH  read the passphrase from a file ("-" = stdin)
+  --password-env VAR    read the passphrase from environment variable VAR
+                        (unset or empty: PASSPHRASE_MISSING)
+
+coordinate system (the same for every tool in this product):
+  page numbers are 1-based: --page 1 is the first page.
+  the origin is the top-left corner of the page as it is displayed: the CropBox
+  is applied first, then the page /Rotate.
+  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
+  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
+  right and down and must be > 0.
+  the rectangle must lie entirely inside the visible page (touching the edge is fine).
+  the image is stretched to fill the rectangle; the aspect ratio is not kept
+  (the caller computes it).
+  on rotated or cropped pages the image is still drawn upright at the requested
+  visual position.
+
+passphrase sources (the passphrase never appears on the command line):
+  --password-file PATH  read it from a file ("-" reads stdin); one trailing newline is removed
+  --password-env VAR    read it from the environment variable VAR (unset or empty fails with
+                        PASSPHRASE_MISSING)
+  neither                prompt on the terminal if the key needs a passphrase and stdin is a
+                        TTY; otherwise fail with PASSPHRASE_MISSING
+
+output:
+  the signed copy is written atomically as an incremental update; INPUT is never
+  modified and the original bytes are the prefix of the output. Encrypted PDFs are
+  rejected (ENCRYPTED_PDF_UNSUPPORTED).
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  1  unexpected internal error
+```
+
+Three ways to sign:
+
+| Way | Arguments | Effect |
 |---|---|---|
-| 图片签署 | `--image` + 位置（无证书） | 把图贴到矩形，不做数字签名 |
-| 可见证书签署 | 证书 + `--image` + 位置 | 数字签名 + 在矩形显示签名图 |
-| 不可见证书签署 | 证书，无图/无位置（可加 `--invisible`） | 只有数字签名 |
+| Image signature | `--image` + placement, no certificate | the picture is stamped into the rectangle; no digital signature |
+| Visible certificate signature | certificate + `--image` + placement | digital signature, and the picture is shown in the rectangle |
+| Invisible certificate signature | certificate, no image and no placement (`--invisible` is optional) | digital signature only |
 
-- 输出：`-o/--output`，默认 `<输入文件名>.signed.pdf`（同目录）；**不得等于输入**。写入是原子的（临时文件 + rename），输入永不修改；输出 = 输入字节 + 一次增量更新，已有签名保持有效。
-- 证书二选一：`--pkcs12 file.p12|.pfx`，或 `--cert chain.pem --key key.pem`（PEM，叶子在前；私钥可加密）。
-- 签名字典元数据：`--name`、`--location`、`--reason`、`--contact-info`。
-- `--pades`：用 `ETSI.CAdES.detached` 子过滤（PAdES），默认 `adbe.pkcs7.detached`。
-- `--json` 成功输出：
-  ```json
-  {"ok": true, "command": "sign", "input": "/abs/in.pdf", "output": "/abs/in.signed.pdf",
-   "signatureKind": "image", "visible": true, "page": 1, "pageCount": 3}
-  ```
+- Output: `-o/--output`, default `<INPUT stem>.signed.pdf` next to the input. It **must not be the input** (`OUTPUT_EQUALS_INPUT`). The output is written atomically (temporary file + rename); the input is never modified; the output is the input bytes plus one incremental update, so signatures that already exist stay valid.
+- Credentials, in one of two forms: `--pkcs12` with a `.p12` or `.pfx` file, or `--cert chain.pem --key key.pem` (PEM, leaf certificate first; the private key may be encrypted).
+- Signature dictionary metadata: `--name`, `--location`, `--reason`, `--contact-info`.
+- `--pades`: sign with the `ETSI.CAdES.detached` subfilter (PAdES); the default is `adbe.pkcs7.detached`.
+- `--image` and the placement belong together, and the five placement options `--page`, `--x`, `--y`, `--width`, `--height` are given together or not at all.
+- `--json` on success:
 
-#### 坐标系契约（所有工具唯一）
-
-- 页码 **从 1 开始**（`--page 1` 是第一页）。
-- 原点是**用户看到的页面的左上角**：先应用 `/CropBox` 可见区域，再应用 `/Rotate` 旋转。
-- 单位 **pt**（1 pt = 1/72 inch），X 向右、Y 向下。`--x --y` 是矩形左上角，`--width --height` 向右/向下（> 0）。
-- 矩形必须完全落在可见页面内（允许贴边，浮点容差 1e-6），否则 `PLACEMENT_OUT_OF_BOUNDS`。
-- 图片按矩形**拉伸填满**，不保持纵横比（GUI 负责算比例）。
-- 旋转/裁剪页上签名图仍然**正立**地出现在给定视觉位置（通过 appearance `/Matrix` 反向旋转实现）。
-
-#### 密码（口令永远不出现在命令行）
-
-| 来源 | 说明 |
-|---|---|
-| `--password-file PATH` | 读文件，去掉末尾一个换行；`-` 表示从 stdin 读 |
-| `--password-env VAR` | 读环境变量 `VAR`（未设置/为空 → 签署失败，`PASSPHRASE_MISSING`，退出码 5） |
-| 都不给 | 私钥需要口令且 stdin 是 TTY 时用 `getpass` 交互提示（提示走 stderr）；非 TTY → `PASSPHRASE_MISSING` |
-
-私钥未加密时不会强求密码（给了也忽略）。口令不会进入 stdout/stderr/JSON/异常文本。
-
-### `penyaku convert` — Office 转 PDF
-
-```text
-usage: penyaku convert [-h] [--json] [-o PATH] [--soffice PATH] [--timeout SECONDS] INPUT
+```json
+{"ok": true, "command": "sign", "input": "/abs/in.pdf", "output": "/abs/in.signed.pdf",
+ "signatureKind": "image", "visible": true, "page": 1, "pageCount": 3}
 ```
 
-- 支持扩展名（大小写不敏感）：`.docx .xlsx .pptx .doc .xls .ppt`；输出默认 `<输入文件名>.pdf`，不得等于输入，原子写入。
-- LibreOffice 路径优先级：`--soffice` > 环境变量 `PENYAKU_SOFFICE` > 自动探测（PATH 里的 `soffice`/`libreoffice`，以及 macOS `/Applications/LibreOffice.app/Contents/MacOS/soffice`、Windows `C:\Program Files\LibreOffice\program\soffice.exe`）。找不到/不可执行 → `CONVERSION_ENGINE_NOT_FOUND`。
-- `--timeout SECONDS`（默认 120，必须 > 0）：超时后 kill 整个进程组。
-- 每次转换使用独立临时目录和独立用户 profile（`-env:UserInstallation=file://…`），并发互不干扰，不在用户目录留痕。
-- `--json`：`{"ok": true, "command": "convert", "input": "/abs/hello.docx", "output": "/abs/hello.pdf", "pages": 1}`
+`signatureKind` is `image` or `certificate`; `page` is `null` when nothing is placed.
 
-### `penyaku generate` — 生成艺术签名图
+#### Coordinate system contract (the same for every tool)
 
-```text
-usage: penyaku generate [-h] [--json] [--list-styles] [--style STYLE] [--count N] [--seed N]
-                         [--out-dir DIR] [--width PX] [--height PX] [--ink COLOR] [--background COLOR]
-                         [--font PATH] [--padding PX] [TEXT]
+- Page numbers are **1-based** (`--page 1` is the first page).
+- The origin is the **top-left corner of the page as the user sees it**: the `/CropBox` is applied first, then the `/Rotate` rotation.
+- Units are **points** (1 pt = 1/72 inch); X grows to the right, Y downwards. `--x`/`--y` is the top-left corner of the rectangle; `--width`/`--height` extend to the right and downwards (> 0).
+- The rectangle must lie entirely inside the visible page (touching the edge is allowed, floating-point tolerance 1e-6), otherwise `PLACEMENT_OUT_OF_BOUNDS`.
+- The picture is **stretched to fill** the rectangle; the aspect ratio is not kept (the caller computes it).
+- On rotated or cropped pages the picture still appears **upright** at the requested visual position (the appearance's `/Matrix` pre-rotates it the other way).
+
+#### Passphrases (the passphrase never appears on the command line)
+
+| Source | Behaviour |
+|---|---|
+| `--password-file PATH` | read the passphrase from a file; one trailing newline is removed; `-` reads stdin |
+| `--password-env VAR` | read the passphrase from the environment variable `VAR` (unset or empty: signing fails with `PASSPHRASE_MISSING`, exit code 5) |
+| neither | if the private key needs a passphrase and stdin is a TTY, prompt with `getpass` (the prompt goes to stderr); otherwise `PASSPHRASE_MISSING` |
+
+The two options are mutually exclusive. An unencrypted private key does not ask for a passphrase (one that is given is ignored). The passphrase never reaches stdout, stderr, the JSON output or exception messages.
+
+### `penyaku convert` — Office to PDF
+
+```console
+$ penyaku convert --help
+usage: penyaku convert [-h] [--json] [-o PATH] [--soffice PATH]
+                       [--timeout SECONDS]
+                       INPUT
+
+Write INPUT converted to PDF (INPUT itself is never modified). Supported: .docx .xlsx .pptx .doc .xls .ppt (case-insensitive).
+
+positional arguments:
+  INPUT                 Office document: .docx .xlsx .pptx .doc .xls .ppt
+
+options:
+  -h, --help            show this help message and exit
+  --json                print the result (or the failure) as a single JSON
+                        object on stdout
+  -o PATH, --output PATH
+                        output PDF (default: <INPUT stem>.pdf next to INPUT)
+  --soffice PATH        LibreOffice executable (default: $PENYAKU_SOFFICE,
+                        then soffice/libreoffice on PATH and the usual
+                        installation locations)
+  --timeout SECONDS     seconds to tolerate LibreOffice before killing it (>
+                        0; default: 120.0)
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  1  unexpected internal error
 ```
 
-| 选项 | 说明 |
+- Supported extensions (case-insensitive): `.docx .xlsx .pptx .doc .xls .ppt`. The output defaults to `<INPUT stem>.pdf`, must not be the input, and is written atomically.
+- LibreOffice lookup order: `--soffice` > environment variable `PENYAKU_SOFFICE` > autodetection (`soffice`/`libreoffice` on `PATH`, plus the usual installation locations: `/Applications/LibreOffice.app/Contents/MacOS/soffice` on macOS, `C:\Program Files\LibreOffice\program\soffice.exe` and `C:\Program Files (x86)\LibreOffice\program\soffice.exe` on Windows). Not found or not executable: `CONVERSION_ENGINE_NOT_FOUND`.
+- `--timeout SECONDS` (default 120, must be > 0): when it expires, the whole LibreOffice process group is killed (`CONVERSION_TIMEOUT`).
+- Each conversion runs `soffice --headless --norestore --convert-to pdf` in its own temporary directory with its own user profile (`-env:UserInstallation=file://…`): concurrent conversions do not interfere and nothing is left behind in the user's directories.
+- The result must start with `%PDF-` and be parseable, otherwise `CONVERSION_FAILED`; a non-zero LibreOffice exit is `CONVERSION_FAILED` as well (with the tail of its stderr in the message).
+- `--json` on success:
+
+```json
+{"ok": true, "command": "convert", "input": "/abs/hello.docx", "output": "/abs/hello.pdf", "pages": 1}
+```
+
+### `penyaku generate` — generate signature artwork
+
+```console
+$ penyaku generate --help
+usage: penyaku generate [-h] [--json] [--list-styles] [--style STYLE]
+                        [--count N] [--seed N] [--out-dir DIR] [--width PX]
+                        [--height PX] [--ink COLOR] [--background COLOR]
+                        [--font PATH] [--padding PX]
+                        [TEXT]
+
+Draw TEXT as a handwritten-looking signature picture: transparent RGBA PNG, reproducible with --seed, ready for 'penyaku sign --image'.
+
+positional arguments:
+  TEXT                name or short text to draw (1-40 characters: CJK, Latin,
+                      digits, punctuation)
+
+options:
+  -h, --help          show this help message and exit
+  --json              print the result (or the failure) as a single JSON
+                      object on stdout
+  --list-styles       list the built-in styles (id, name, category, scripts,
+                      fonts) and exit
+  --style STYLE       style id or auto (default: chosen by the text's script)
+  --count N           number of candidates, 1-20 (default 1)
+  --seed N            base seed, 0-2147483647; the same seed reproduces the
+                      same picture (random when omitted)
+  --out-dir DIR       existing directory for the PNG files (default: current
+                      directory)
+  --width PX          picture width in pixels, 64-4096 (default 600); height
+                      follows the ink
+  --height PX         picture height in pixels, 64-4096; with --width the ink
+                      is fitted inside the box
+  --ink COLOR         ink colour #RGB, #RRGGBB or #RRGGBBAA (default #111111)
+  --background COLOR  background colour (same forms) or 'transparent' (default
+                      transparent)
+  --font PATH         user font (TTF/OTF/TTC) tried before the style's fonts;
+                      repeat to build a fallback chain
+  --padding PX        margin around the ink in pixels (default about 7.5% of
+                      the ink height)
+
+styles (see --list-styles): chinese-running, chinese-freehand, english-calligraphy, english-cursive, business-clean, casual-scrawl
+  --style auto picks by the script of the text: Chinese or mixed text uses
+  chinese-running, pure Latin/digit text uses english-calligraphy.
+
+output:
+  PNG files with an alpha channel (transparent background unless --background is given),
+  named <text-slug>-<style>-<seed>.png in --out-dir; written atomically. With --count N
+  one file per candidate, each drawn with its own seed derived from the base seed.
+
+determinism:
+  the same text, style, seed, size, colours and fonts always give byte-identical PNG
+  files. Without --seed a random seed is chosen and reported (stderr and JSON).
+
+fonts and missing characters:
+  each character is drawn by the first font that has it: --font files first, then the
+  style's fonts, then the bundled fallback fonts. Characters the primary font lacks are
+  reported as missingGlyphs/fallbackFonts (and warned about on stderr); characters no
+  font can draw, or that are not letters/digits/punctuation (emoji, control characters),
+  fail with MISSING_GLYPH or UNSUPPORTED_CHARACTER and nothing is written.
+
+limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
+  --width/--height 64..4096 px (default width 600), --padding 0..1024 px.
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals input)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing failed (encrypted or corrupt PDF, invalid image, credentials or passphrase problem)
+  1  unexpected internal error
+```
+
+| Option | Meaning |
 |---|---|
-| `TEXT` | 姓名或短文本（1–40 个字符：中文、英文、数字、常规标点、单个空格） |
-| `--style STYLE` | 风格 id 或 `auto`（默认）：纯中文/混合 → `chinese-running`，纯拉丁/数字 → `english-calligraphy` |
-| `--count N` | 候选数量 1–20，每个候选用由基础 seed 派生的独立 seed |
-| `--seed N` | 0–2147483647；同 seed 字节级可复现。省略时随机并在 stderr/JSON 回报实际 seed |
-| `--out-dir DIR` | 输出目录，必须已存在（默认当前目录） |
-| `--width/--height PX` | 64–4096；只给一个则另一边按比例，两个都给则按比例 fit 进盒子；默认宽 600 px |
-| `--ink COLOR` | 墨色 `#RGB`/`#RRGGBB`/`#RRGGBBAA`，默认 `#111111` |
-| `--background COLOR` | 背景色或 `transparent`（默认透明，RGBA 真实 alpha） |
-| `--font PATH` | 用户字体（TTF/OTF/TTC），可重复形成回退链，优先于风格字体 |
-| `--padding PX` | 墨迹四周留白像素；默认约为墨迹高度的 7.5% |
-| `--list-styles` | 列出风格（不需要 TEXT） |
+| `TEXT` | name or short text (1–40 characters: Chinese, Latin letters, digits, ordinary punctuation, single spaces) |
+| `--style STYLE` | style id or `auto` (default): Chinese or mixed text → `chinese-running`, pure Latin/digit text → `english-calligraphy` |
+| `--count N` | number of candidates, 1–20 (default 1); each candidate is drawn with its own seed derived from the base seed |
+| `--seed N` | 0–2147483647; the same seed reproduces the same bytes. When omitted, a random seed is chosen and reported (stderr and JSON) |
+| `--out-dir DIR` | output directory, which must already exist (default: current directory) |
+| `--width/--height PX` | 64–4096 px. Give only one and the other side follows the ink's proportions; give both and the ink is fitted into the box. Default width 600 px |
+| `--ink COLOR` | ink colour `#RGB`/`#RRGGBB`/`#RRGGBBAA`, default `#111111` |
+| `--background COLOR` | background colour (same forms) or `transparent` (default: transparent, a real alpha channel in RGBA) |
+| `--font PATH` | user font (TTF/OTF/TTC); repeat it to build a fallback chain; tried before the style's fonts |
+| `--padding PX` | margin around the ink in pixels, 0–1024; default about 7.5% of the ink height |
+| `--list-styles` | list the styles (`TEXT` is not needed) |
 
-输出：透明背景 RGBA PNG，自动裁到墨迹并留白，3× 超采样后 LANCZOS 缩小，原子写入。文件名 `<文本slug>-<style>-<seed>.png`（slug 把空格/非法字符换成 `-`，最多 24 字符）。非 `--json` 时 stdout 每行一个输出文件绝对路径，摘要在 stderr。
+Output: an RGBA PNG with a transparent background (unless `--background` is given), cropped to the ink plus its margin, drawn at 3× supersampling and downsampled with LANCZOS, written atomically. File name `<text slug>-<style>-<seed>.png` (the slug replaces spaces and characters forbidden in file names with `-`, at most 24 characters). Without `--json`, stdout carries one absolute output path per line and the summary goes to stderr.
 
-`--json` 成功输出：
+`--json` on success:
 
 ```json
 {"ok": true, "command": "generate", "text": "张伟", "style": "chinese-running", "seed": 2024, "count": 2,
  "images": [{"path": "/abs/张伟-chinese-running-1515668215.png", "style": "chinese-running", "seed": 1515668215,
-             "width": 600, "height": 368, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Zhi Mang Xing"]}]}
+             "width": 600, "height": 368, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Zhi Mang Xing"]},
+            {"path": "/abs/张伟-chinese-running-1726514324.png", "style": "chinese-running", "seed": 1726514324,
+             "width": 600, "height": 392, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Zhi Mang Xing"]}]}
 ```
 
-`--list-styles --json`：`{"ok": true, "command": "generate", "styles": [{"id", "name", "description", "category", "scripts", "fonts"}]}`。
+`missingGlyphs` and `fallbackFonts` are explained below, under "Text validation and missing-glyph fallback".
 
-#### 生成签名图 → 签署
+```console
+$ penyaku generate --list-styles
+chinese-running    中文行书手写  [handwriting; cjk+latin]  fonts: Zhi Mang Xing, Dancing Script
+                   Flowing Chinese running-script handwriting with linked strokes and a forward lean.
+chinese-freehand   中文随性手写  [handwriting; cjk+latin]  fonts: Long Cang, Caveat
+                   Loose, brushy Chinese freehand with a wandering baseline and uneven ink.
+english-calligraphy 英文花体  [calligraphy; latin+cjk]  fonts: Zhi Mang Xing, Great Vibes
+                   Ornate Latin calligraphy with swashes and a continuous baseline stroke.
+english-cursive    英文连笔手写  [handwriting; latin+cjk]  fonts: Long Cang, Dancing Script
+                   Joined-up Latin cursive with a strong slant and lively baseline.
+business-clean     简约商务  [business; cjk+latin]  fonts: ZCOOL XiaoWei
+                   Restrained, legible strokes with only a hint of hand movement; suits CJK and Latin.
+casual-scrawl      随性潦草  [casual; cjk+latin]  fonts: Long Cang, Caveat
+                   Quick, uneven scrawl: strong per-character rotation, tight spacing and ink variation.
+```
+
+`--list-styles --json` prints `{"ok": true, "command": "generate", "styles": [{"id", "name", "description", "category", "scripts", "fonts"}]}`.
+
+#### From signature picture to signed PDF
 
 ```sh
 penyaku generate --list-styles
-penyaku generate "张伟" --style chinese-running --seed 2024 --out-dir ./sig          # 单张
-penyaku generate "Zhang San" --count 3 --seed 7 --out-dir ./candidates                # 3 个候选
+penyaku generate "张伟" --style chinese-running --seed 2024 --out-dir ./sig
+penyaku generate "Zhang San" --count 3 --seed 7 --out-dir ./candidates
 penyaku generate "王小明" --style business-clean --ink "#1a2b3c" --background "#ffffff" --width 900
-penyaku generate "José García" --font /path/to/MyHandwriting.ttf --seed 3              # 用户字体 + 内置回退
-penyaku convert contract.docx -o contract.pdf                                          # 需要时先转 PDF
+penyaku generate "José García" --font /path/to/MyHandwriting.ttf --seed 3
+penyaku convert contract.docx -o contract.pdf
 penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" \
-    --page 1 --x 400 --y 700 --width 150 --height 60 -o contract-signed.pdf            # 贴到签名位置
+    --page 1 --x 400 --y 700 --width 150 --height 60 -o contract-signed.pdf
 ```
 
-#### 风格清单
+1. See what the styles look like.
+2. One picture.
+3. Three candidates.
+4. Ink colour, background colour and width of your own.
+5. A user font, with the bundled fonts as fallback.
+6. Convert first, when the document is not a PDF yet.
+7. Stamp the picture at the signature position.
 
-| id | 中文名 | 分类 | 适用文本 | 字体 | 样例（seed 2024） |
+#### Styles
+
+| id | Name | Category | Suited text | Fonts | Samples (seed 2024) |
 |---|---|---|---|---|---|
-| `chinese-running` | 中文行书手写 | handwriting | 中文为主，兼容拉丁/数字 | Zhi Mang Xing + Dancing Script | [中文](docs/examples/signatures/chinese-running-zh.png) · [英文](docs/examples/signatures/chinese-running-en.png) |
-| `chinese-freehand` | 中文随性手写 | handwriting | 中文为主，兼容拉丁/数字 | Long Cang + Caveat | [中文](docs/examples/signatures/chinese-freehand-zh.png) · [英文](docs/examples/signatures/chinese-freehand-en.png) |
-| `english-calligraphy` | 英文花体 | calligraphy | 拉丁/数字为主，兼容中文 | Great Vibes + Zhi Mang Xing | [中文](docs/examples/signatures/english-calligraphy-zh.png) · [英文](docs/examples/signatures/english-calligraphy-en.png) |
-| `english-cursive` | 英文连笔手写 | handwriting | 拉丁/数字为主，兼容中文 | Dancing Script + Long Cang | [中文](docs/examples/signatures/english-cursive-zh.png) · [英文](docs/examples/signatures/english-cursive-en.png) |
-| `business-clean` | 简约商务 | business | 中英皆可 | ZCOOL XiaoWei | [中文](docs/examples/signatures/business-clean-zh.png) · [英文](docs/examples/signatures/business-clean-en.png) |
-| `casual-scrawl` | 随性潦草 | casual | 中英皆可 | Long Cang + Caveat | [中文](docs/examples/signatures/casual-scrawl-zh.png) · [英文](docs/examples/signatures/casual-scrawl-en.png) |
+| `chinese-running` | 中文行书手写 | handwriting | mainly Chinese, Latin and digits too | Zhi Mang Xing + Dancing Script | [zh](docs/examples/signatures/chinese-running-zh.png) · [en](docs/examples/signatures/chinese-running-en.png) |
+| `chinese-freehand` | 中文随性手写 | handwriting | mainly Chinese, Latin and digits too | Long Cang + Caveat | [zh](docs/examples/signatures/chinese-freehand-zh.png) · [en](docs/examples/signatures/chinese-freehand-en.png) |
+| `english-calligraphy` | 英文花体 | calligraphy | mainly Latin and digits, Chinese too | Zhi Mang Xing + Great Vibes | [zh](docs/examples/signatures/english-calligraphy-zh.png) · [en](docs/examples/signatures/english-calligraphy-en.png) |
+| `english-cursive` | 英文连笔手写 | handwriting | mainly Latin and digits, Chinese too | Long Cang + Dancing Script | [zh](docs/examples/signatures/english-cursive-zh.png) · [en](docs/examples/signatures/english-cursive-en.png) |
+| `business-clean` | 简约商务 | business | Chinese and English alike | ZCOOL XiaoWei | [zh](docs/examples/signatures/business-clean-zh.png) · [en](docs/examples/signatures/business-clean-en.png) |
+| `casual-scrawl` | 随性潦草 | casual | Chinese and English alike | Long Cang + Caveat | [zh](docs/examples/signatures/casual-scrawl-zh.png) · [en](docs/examples/signatures/casual-scrawl-en.png) |
 
-每个风格有自己的扰动参数（整体倾斜 ±0–16°、全局旋转 ±1.5–6°、逐字旋转 ±1.2–12°、基线波浪与抖动、字距压缩/重叠、逐字大小与墨色浓度变化、模拟笔压的双笔描画、花体/连笔的连接笔锋），全部由 seed 驱动：同风格不同 seed 肉眼可辨，`business-clean` 变化克制但可感知。样例图由 `penyaku generate "<文本>" --style <id> --seed 2024` 生成（`tests/e2e/test_examples.py` 校验可复现）。
+Every style has its own perturbation parameters (overall slant of 0–16°, global rotation of ±1.5–6°, per-character rotation of ±1.2–12°, a wavy and jittered baseline, compressed or overlapping letter spacing, per-character size and ink-density variation, a double stroke that imitates pen pressure, and linking strokes for the calligraphic and cursive styles), all driven by the seed: the same style with a different seed is visibly different, and `business-clean` varies subtly but noticeably. The sample pictures are what `penyaku generate "<text>" --style <id> --seed 2024` produces for the text `张伟` (`-zh`) and `Zhang San` (`-en`); `tests/e2e/test_examples.py` checks that they are reproduced byte for byte.
 
-#### 字体授权
+#### Font licensing
 
-随包字体全部是 **SIL Open Font License 1.1**（可商用），原样来自 Google Fonts，文件与 `OFL.txt` 在 `src/penyaku/assets/fonts/`，总体积约 16.5 MB。字体名、文件、来源 URL、许可证、版权声明逐个登记在 [THIRD_PARTY_LICENSES.md §3](THIRD_PARTY_LICENSES.md)。三个中文字体覆盖全部 GB2312 汉字（6763 字）+ ASCII + 常用中文标点。
+The bundled fonts are all under the **SIL Open Font License 1.1** (free for commercial use), taken unmodified from Google Fonts. The files and their `OFL.txt` live in `src/penyaku/assets/fonts/`, about 16.5 MB in total. Font names, files, source URLs, licences and copyright notices are registered one by one in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) §3. The three Chinese fonts each cover all GB2312 hanzi (6763 characters), ASCII and the common Chinese punctuation marks.
 
-#### 文本校验与缺字回退
+#### Text validation and missing-glyph fallback
 
-- 拒绝：空/纯空白 → `EMPTY_TEXT`；超过 40 字符 → `TEXT_TOO_LONG`；换行/制表/控制字符/emoji/符号（Unicode 类别 `So`/`Sk`、`Cc`、`Cf`、非普通空格的空白）→ `UNSUPPORTED_CHARACTER`；不存在的风格 → `UNKNOWN_STYLE`；count/seed/尺寸/颜色/留白越界 → `INVALID_COUNT` / `INVALID_SEED` / `INVALID_SIZE` / `INVALID_COLOR` / `INVALID_PADDING`。
-- 字形解析顺序：`--font` 用户字体 → 风格对应脚本的主字体 → 风格另一字体 → 其余内置字体。主字体缺、回退字体有的字符正常渲染，并写入 JSON 的 `missingGlyphs`（字符）与 `fallbackFonts`（字体），stderr 同时给警告；**绝不画方框**。
-- 所有字体都没有的字符（例如生僻字 `龘`）→ `MISSING_GLYPH`，不生成任何文件。
+- Rejected with exit code 2: empty or whitespace-only text → `EMPTY_TEXT`; more than 40 characters → `TEXT_TOO_LONG`; line breaks, tabs, control characters, emoji and other symbols (every Unicode category starting with `C`, plus `So`, `Sk` and `Me`, and any whitespace other than the plain space) → `UNSUPPORTED_CHARACTER`; a style that does not exist → `UNKNOWN_STYLE`; an out-of-range count, seed, size, colour or padding → `INVALID_COUNT` / `INVALID_SEED` / `INVALID_SIZE` / `INVALID_COLOR` / `INVALID_PADDING`; a font file that is not a loadable TrueType/OpenType font → `INVALID_FONT`. The text is normalised first (NFC, runs of whitespace collapsed to one space, surrounding whitespace removed).
+- Glyph resolution order: `--font` user fonts → the style's font for the character's script → the style's other font → the remaining bundled fonts. A character the primary font lacks but a fallback font has is rendered normally and reported in the JSON as `missingGlyphs` (characters) and `fallbackFonts` (fonts), with a warning on stderr at the same time; a missing glyph is **never drawn as a box**.
+- A character that no font has (for example the rare hanzi `龘`) → `MISSING_GLYPH`, and no file is written.
 
-## 输出、JSON 与退出码
+## Output, JSON and exit codes
 
-- **stderr**：人类可读状态/警告/错误（含交互提示）。非 `--json` 成功时 stdout 只有一行输出文件绝对路径，便于 `out=$(penyaku sign …)`。
-- **`--json` 失败**：stdout 一个 JSON 对象，stderr 同时有人类可读错误：
-  ```json
-  {"ok": false, "command": "sign", "error": {"code": "PAGE_OUT_OF_RANGE", "category": "usage", "message": "page 4 does not exist: the document has 3 page(s)"}}
-  ```
-  解析阶段就失败时 `command` 可能为 `null`。无 `--json` 失败时 stdout 为空。
+### stdout and stderr
 
-| 退出码 | 含义 | 稳定错误码 |
-|---|---|---|
-| `0` | 成功 | — |
-| `2` | 用法错误：参数组合、不支持格式、页码/坐标越界、输出等于输入、文本/选项不合法 | `USAGE_ERROR` `INVALID_SIGNATURE_REQUEST` `INVALID_PLACEMENT` `PAGE_OUT_OF_RANGE` `PLACEMENT_OUT_OF_BOUNDS` `OUTPUT_EQUALS_INPUT` `UNSUPPORTED_FORMAT` `INVALID_TIMEOUT` `EMPTY_TEXT` `TEXT_TOO_LONG` `UNSUPPORTED_CHARACTER` `MISSING_GLYPH` `UNKNOWN_STYLE` `INVALID_COUNT` `INVALID_SEED` `INVALID_SIZE` `INVALID_PADDING` `INVALID_COLOR` `INVALID_FONT` |
-| `3` | 输入不存在或不可读；输出路径不可写 | `INPUT_NOT_FOUND` `INPUT_UNREADABLE` `OUTPUT_UNWRITABLE` |
-| `4` | 转换失败 | `CONVERSION_ENGINE_NOT_FOUND` `CONVERSION_TIMEOUT` `CONVERSION_FAILED` |
-| `5` | 签署失败 | `ENCRYPTED_PDF_UNSUPPORTED` `INVALID_PDF` `INVALID_IMAGE` `PASSPHRASE_MISSING` `CREDENTIALS_ERROR` `SIGNING_FAILED` |
-| `1` | 未预期内部错误（不输出 traceback，不泄漏敏感信息） | `INTERNAL_ERROR` |
+- **stdout** carries results only. With `--json`: exactly one JSON object, on success as well as on failure. Without `--json`: nothing on failure; on success the absolute output path, one line for `sign` and `convert` and one line per picture for `generate`, so `out=$(penyaku sign …)` works.
+- **stderr** carries human-readable status, warnings and errors, including the passphrase prompt. A successful `--json` run leaves it empty, except for the fallback-font warnings of `generate`.
+- Without `--json`, a failure prints `penyaku <command>: error: <message>` on stderr, followed by `(run "penyaku <command> --help" for usage)` in the case of a usage error; a failure before the command is known prints `penyaku: error: <message>`. Internal errors never print a traceback.
 
-JSON 的 `category` 取值：`usage` / `input` / `conversion` / `signing` / `internal`。`130` 表示被 Ctrl-C 中断。
+### JSON
 
-## 已知局限
+One object per run, on a single line; characters outside ASCII (a Chinese name, for instance) are printed as they are, not `\u`-escaped.
 
-- 不支持加密 PDF（检测到 `/Encrypt` 直接 `ENCRYPTED_PDF_UNSUPPORTED`，不尝试破解）。
-- 无 TSA 时间戳、无 PAdES-LT/LTA、无证书吊销检查（`--pades` 仅切换子过滤）。
-- `convert` v1 单文件；无批量、无 GUI、无 server。
-- 图片按矩形拉伸，不保持纵横比；可见证书签署必须提供图片（没有默认签名外观）。
-- 签名图是字体 + 扰动的手写风格渲染，不是笔迹合成/AI 生成；每个候选只有一行文字。
-- **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 THIRD_PARTY_LICENSES.md「已知例外」与「附录 A」。
-- 转换保真度取决于本机 LibreOffice 与字体；旧版 `.doc/.xls/.ppt` 尤其如此。
+Keys of a successful run:
 
-## 开发与测试
+| Command | Keys |
+|---|---|
+| `sign` | `ok`, `command`, `input`, `output`, `signatureKind`, `visible`, `page`, `pageCount` |
+| `convert` | `ok`, `command`, `input`, `output`, `pages` |
+| `generate` | `ok`, `command`, `text`, `style`, `seed`, `count`, `images` |
+| `generate --list-styles` | `ok`, `command`, `styles` |
+
+Each element of `images` has `path`, `style`, `seed`, `width`, `height`, `missingGlyphs`, `fallbackFonts` and `usedFonts`; each element of `styles` has `id`, `name`, `description`, `category`, `scripts` and `fonts`.
+
+A failed run with `--json`:
+
+```json
+{"ok": false, "command": "sign", "error": {"code": "PAGE_OUT_OF_RANGE", "category": "usage", "message": "page 4 does not exist: the document has 3 page(s)"}}
+```
+
+`command` is `null` when the failure happens while the command line is parsed. The human-readable error is written to stderr at the same time.
+
+### Exit codes and stable error codes
+
+| Exit code | Meaning | Category | Stable error codes |
+|---|---|---|---|
+| `0` | success | — | — |
+| `2` | usage error: option combination, unsupported format, page or placement out of range, output equals input, invalid text or option | `usage` | `USAGE_ERROR` `INVALID_SIGNATURE_REQUEST` `INVALID_PLACEMENT` `PAGE_OUT_OF_RANGE` `PLACEMENT_OUT_OF_BOUNDS` `OUTPUT_EQUALS_INPUT` `UNSUPPORTED_FORMAT` `INVALID_TIMEOUT` `EMPTY_TEXT` `TEXT_TOO_LONG` `UNSUPPORTED_CHARACTER` `MISSING_GLYPH` `UNKNOWN_STYLE` `INVALID_COUNT` `INVALID_SEED` `INVALID_SIZE` `INVALID_PADDING` `INVALID_COLOR` `INVALID_FONT` |
+| `3` | input missing or unreadable; output path not writable | `input` | `INPUT_NOT_FOUND` `INPUT_UNREADABLE` `OUTPUT_UNWRITABLE` |
+| `4` | conversion failed | `conversion` | `CONVERSION_ENGINE_NOT_FOUND` `CONVERSION_TIMEOUT` `CONVERSION_FAILED` |
+| `5` | signing failed | `signing` | `ENCRYPTED_PDF_UNSUPPORTED` `INVALID_PDF` `INVALID_IMAGE` `PASSPHRASE_MISSING` `CREDENTIALS_ERROR` `SIGNING_FAILED` |
+| `1` | unexpected internal error (no traceback) | `internal` | `INTERNAL_ERROR` |
+
+The `category` of a JSON failure is the third column: `usage`, `input`, `conversion`, `signing` or `internal`. A run interrupted with Ctrl-C exits with `130`.
+
+## Known limitations
+
+- Encrypted PDFs are not supported: `/Encrypt` is detected and reported as `ENCRYPTED_PDF_UNSUPPORTED`; no attempt is made to open them.
+- No TSA timestamp, no PAdES-LT/LTA, no certificate revocation check (`--pades` only switches the subfilter).
+- `convert` handles one file per run; there is no batch mode, no GUI and no server.
+- Pictures are stretched to the rectangle without keeping the aspect ratio; a visible certificate signature needs a picture (there is no default signature appearance).
+- A signature picture is a handwriting-style rendering of fonts plus perturbation, not handwriting synthesis or AI generation; every candidate is a single line of text.
+- **The one exception in dependency licensing**: PyHanko's hard dependency chain brings in `certifi` (MPL-2.0, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code). This delivery keeps PyHanko and registers `certifi` as its only non-permissive item; the owner has confirmed accepting this exception (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi`. Licence texts and copyright notices: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 (known exception) and 「附录 A」 (Appendix A).
+- Conversion fidelity depends on the local LibreOffice and its fonts, especially for the legacy `.doc`/`.xls`/`.ppt` formats.
+
+## Development and testing
 
 ```sh
-make verify        # uv sync --locked + pytest + uv build
-make test          # 只跑测试；PYTEST_ARGS="-k sign" 缩小范围
-make fixtures      # 重新生成 tests/fixtures（需要 soffice）
-make build         # wheel + sdist 到 dist/
+make verify
+make test
+make fixtures
+make build
 ```
 
-- 分层与限界上下文见 [docs/architecture.md](docs/architecture.md)，决策记录在 `docs/adr/`。
-- 测试在根目录 `tests/`，目录镜像 `src/penyaku`；`tests/fakes/` 是按规范分类的测试替身（Fake / Spy / Stub）；`tests/e2e/` 通过子进程跑真实 CLI、PyHanko、LibreOffice，并用 poppler（`pdfsig`/`pdfinfo`/`pdftotext`/`pdftoppm`/`pdfimages`）与 `openssl cms -verify` 做独立校验。缺少平台工具时对应用例 skip，本机全部真实执行。
-- 夹具说明见 [tests/fixtures/README.md](tests/fixtures/README.md)（所有证书/口令均为 TEST ONLY）。
-- 依赖许可审计由 `tests/test_dependency_licenses.py` 守护；依赖规则（domain 只 import 标准库等）由 `tests/domain/test_architecture_rules.py` 守护。
+- `make verify`: `uv sync --locked` + `pytest` + `uv build`.
+- `make test`: tests only; `PYTEST_ARGS="-k sign"` narrows the run.
+- `make fixtures`: regenerates `tests/fixtures` (needs `soffice`).
+- `make build`: wheel + sdist into `dist/`.
 
-## 依赖许可表
+- Layering and bounded contexts: [docs/architecture.md](docs/architecture.md). Decision records in [docs/adr/](docs/adr/): [0001 language and stack](docs/adr/0001-language-and-stack.md), [0002 PDF signing library](docs/adr/0002-pdf-signing-library.md), [0003 LibreOffice conversion adapter](docs/adr/0003-libreoffice-conversion-adapter.md), [0004 coordinate system](docs/adr/0004-coordinate-system.md), [0005 dependency licences](docs/adr/0005-dependency-licenses.md), [0006 signature artwork generation](docs/adr/0006-signature-artwork-generation.md), [0007 bundled fonts and licences](docs/adr/0007-fonts-and-licenses.md).
+- The tests live in `tests/` at the repository root and mirror the layout of `src/penyaku`. `tests/fakes/` holds the test doubles by role (Fake / Spy / Stub). `tests/e2e/` runs the real CLI, PyHanko and LibreOffice through subprocesses and verifies the results independently with poppler (`pdfsig`, `pdfinfo`, `pdftotext`, `pdftoppm`, `pdfimages`) and `openssl cms -verify`; a case is skipped when its platform tool is missing, and on the reference machine everything runs for real.
+- Fixture documentation: [tests/fixtures/README.md](tests/fixtures/README.md) (every certificate and passphrase is TEST ONLY).
+- The dependency licence audit is guarded by `tests/test_dependency_licenses.py`; the dependency rules (the domain imports only the standard library, and so on) by `tests/domain/test_architecture_rules.py`. The READMEs are checked against the real CLI by `tests/gateway/cli/test_readme_consistency.py`.
 
-| 直接依赖 | 版本 | 许可 | 用途 |
+## Dependency licences
+
+| Direct dependency | Version | Licence | Used for |
 |---|---|---|---|
-| pyhanko | 0.38.x | MIT | PDF 签署（PKCS#7 detached / PAdES）、增量更新 |
-| pypdf | 6.x | BSD-3-Clause | 读取页数/页面几何/加密检测 |
-| pillow | 12.x | MIT-CMU | PNG/JPEG 解码、签名图渲染 |
-| fonttools | 4.x | MIT | 字体 cmap 字形覆盖检查 |
+| pyhanko | 0.38.x | MIT | PDF signing (PKCS#7 detached / PAdES), incremental update |
+| pypdf | 6.x | BSD-3-Clause | reading the page count and the page geometry, encryption detection |
+| pillow | 12.x | MIT-CMU | PNG/JPEG decoding, rendering the signature pictures |
+| fonttools | 4.x | MIT | font cmap glyph-coverage checks |
 
-传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为 MIT / Apache-2.0 / BSD / PSF-2.0；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与附录 A 的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
+The transitive dependencies (asn1crypto, cryptography, lxml, aiohttp, …) all carry permissive licences (MIT, Apache-2.0, BSD-3-Clause, PSF-2.0, MIT-0). **The only non-permissive item is `certifi` (MPL-2.0)**: a mandatory transitive dependency of `pyhanko-certvalidator`, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code. This delivery keeps PyHanko and registers that exception; the owner has confirmed accepting it (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi` (see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 and 「附录 A」 for the full licence text). The complete audit table (runtime + development + fonts) is in the same file.
+
+**LibreOffice is an external process, not a dependency.** `convert` runs the LibreOffice executable installed on the user's machine as a subprocess; it is neither distributed with nor linked into Penyaku, so LibreOffice's own MPL-2.0 licence imposes no obligation on this project. The owner has confirmed having no objection to calling LibreOffice as a subprocess (2026-12-20).
