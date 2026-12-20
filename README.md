@@ -180,7 +180,7 @@ JSON 的 `category` 取值：`usage` / `input` / `conversion` / `signing` / `int
 - `convert` v1 单文件；无批量、无 GUI、无 server。
 - 图片按矩形拉伸，不保持纵横比；可见证书签署必须提供图片（没有默认签名外观）。
 - 签名图是字体 + 扰动的手写风格渲染，不是笔迹合成/AI 生成；每个候选只有一行文字。
-- **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付选择保留 PyHanko 并把它登记为唯一非宽松许可项，已在交付报告中向 owner 明确标注、待 owner 确认；若不接受只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 THIRD_PARTY_LICENSES.md「已知例外」与「附录 A」。
+- **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 THIRD_PARTY_LICENSES.md「已知例外」与「附录 A」。
 - 转换保真度取决于本机 LibreOffice 与字体；旧版 `.doc/.xls/.ppt` 尤其如此。
 
 ## 开发与测试
@@ -206,4 +206,4 @@ make build         # wheel + sdist 到 dist/
 | pillow | 12.x | MIT-CMU | PNG/JPEG 解码、签名图渲染 |
 | fonttools | 4.x | MIT | 字体 cmap 字形覆盖检查 |
 
-传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为 MIT / Apache-2.0 / BSD / PSF-2.0；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付选择保留 PyHanko 并登记该例外，已在交付报告中向 owner 明确标注、待 owner 确认；若不接受只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与附录 A 的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
+传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为 MIT / Apache-2.0 / BSD / PSF-2.0；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与附录 A 的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。

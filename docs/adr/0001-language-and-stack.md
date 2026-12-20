@@ -29,4 +29,4 @@ Penyaku 是 e-signature 的本地命令行核心：签署 PDF、Office 转 PDF�
 
 - GUI 只需调用 `penyaku` 可执行文件；Python 运行时随 wheel 的虚拟环境分发。
 - `convert` 依赖用户机器上的 LibreOffice，这是与语言选择无关的外部依赖，通过端口隔离（ADR 0003）。
-- `pyhanko` 的传递依赖 `certifi` 是 MPL-2.0，是本栈唯一与「零 copyleft」目标冲突之处，详见 ADR 0005，需要 owner 拍板。
+- `pyhanko` 的传递依赖 `certifi` 是 MPL-2.0，是本栈唯一与「零 copyleft」目标冲突之处，详见 ADR 0005；owner 已确认接受该唯一例外（2026-12-20）。
