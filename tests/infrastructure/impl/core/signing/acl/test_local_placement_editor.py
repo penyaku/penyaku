@@ -461,12 +461,23 @@ for (let round = 0; round < 2000; round++) {
 console.log(JSON.stringify({ settled: settled, violations: violations }));
 """
 
-# Enough of a DOM for the page: elements with style, listeners, readout text and a fixed workspace size.
+# Enough of a DOM for the page: elements with style, listeners, readout inputs and a fixed workspace size.
 _FAKE_DOM = """
 class Element {
   constructor(id) {
-    this.id = id; this.style = {}; this.listeners = {}; this.textContent = ""; this.clientWidth = 1000; this.clientHeight = 1000;
+    this.id = id; this.style = {}; this.listeners = {}; this.textContent = ""; this.value = "";
+    this.tagName = "DIV"; this.clientWidth = 1000; this.clientHeight = 1000;
+    this.focused = 0; this.blurred = 0;
+    const self = this;
+    this.classes = new Set();
+    this.classList = {
+      add: (name) => self.classes.add(name),
+      remove: (name) => self.classes.delete(name),
+      toggle: (name, force) => { (force === undefined ? !self.classes.has(name) : force) ? self.classes.add(name) : self.classes.delete(name); },
+      contains: (name) => self.classes.has(name),
+    };
   }
+  closest() { return null; }  // no fake element lives inside an input or a button
   addEventListener(type, listener) { (this.listeners[type] = this.listeners[type] || []).push(listener); }
   removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] || []).filter((other) => other !== listener); }
   fire(type, properties) {
@@ -474,10 +485,28 @@ class Element {
     return (this.listeners[type] || []).map((listener) => listener(event));
   }
   setPointerCapture() {}
-  focus() {}
+  select() {}
+  focus() { this.focused += 1; document.activeElement = this; }
+  blur() { this.blurred += 1; if (document.activeElement === this) document.activeElement = null; }
 }
 const elements = {};
-const document = { getElementById(id) { return elements[id] || (elements[id] = new Element(id)); } };
+const documentListeners = {};
+const INPUT_IDS = ["x", "y", "width", "height"];  // the page marks them as inputs in its markup
+const document = {
+  activeElement: null,
+  getElementById(id) {
+    if (!elements[id]) {
+      elements[id] = new Element(id);
+      if (INPUT_IDS.includes(id)) elements[id].tagName = "INPUT";
+    }
+    return elements[id];
+  },
+  addEventListener(type, listener) { (documentListeners[type] = documentListeners[type] || []).push(listener); },
+  fire(type, properties) {
+    const event = Object.assign({ preventDefault() {}, target: new Element("blank"), shiftKey: false }, properties);
+    return (documentListeners[type] || []).map((listener) => listener(event));
+  },
+};
 const window = { addEventListener() {} };
 let sent = null;
 const fetch = async (url, options) => {
@@ -491,23 +520,41 @@ _PAGE_SCENARIO = """
 (async () => {
   const signature = document.getElementById("signature");
   const handle = document.getElementById("handle");
-  const readout = () => ["x", "y", "width", "height"].map((name) => Number(document.getElementById(name).textContent));
+  const names = ["x", "y", "width", "height"];
+  const field = (name) => document.getElementById(name);
+  const readout = () => names.map((name) => Number(field(name).value));
+  const snapshot = () => ({
+    readout: readout(),
+    focusState: document.getElementById("hint-state").textContent,
+    errorShown: document.getElementById("edit-error").textContent !== "",
+    errorText: document.getElementById("edit-error").textContent,
+    invalid: names.filter((name) => field(name).classList.contains("invalid")),
+    signatureFocused: signature.focused,
+  });
   const moves = [];  // the readout after every pointermove, in order
   // One drag: pointerdown, one pointermove per [dx, dy] of the path (CSS pixels), pointerup.
-  const drag = (element, path) => {
-    element.fire("pointerdown", { clientX: 500, clientY: 500 });
+  const drag = (element, path, shift) => {
+    element.fire("pointerdown", { clientX: 500, clientY: 500, shiftKey: !!shift });
     for (const [dx, dy] of path) {
-      element.fire("pointermove", { clientX: 500 + dx, clientY: 500 + dy });
+      element.fire("pointermove", { clientX: 500 + dx, clientY: 500 + dy, shiftKey: !!shift });
       moves.push(readout());
     }
     const [dx, dy] = path[path.length - 1];
-    element.fire("pointerup", { clientX: 500 + dx, clientY: 500 + dy });
+    element.fire("pointerup", { clientX: 500 + dx, clientY: 500 + dy, shiftKey: !!shift });
   };
-  const steps = [{ action: "start", readout: readout() }];
+  const steps = [{ action: "start", ...snapshot() }];
   for (const action of ACTIONS) {
-    if (action[0] === "drag") drag(action[1] === "handle" ? handle : signature, action[2]);
+    if (action[0] === "drag") drag(action[1] === "handle" ? handle : signature, action[2], action[3]);
+    else if (action[0] === "edit") {
+      for (const [name, text] of Object.entries(action[1])) field(name).value = text;
+      field("x").focus();
+      field("x").fire("focus", {});
+      field("x").fire("keydown", { key: "Enter" });
+    } else if (action[0] === "blankclick") document.fire("pointerdown", {});
+    else if (action[0] === "blurfield") { field(action[1]).blur(); field(action[1]).fire("blur", {}); }
+    else if (action[0] === "focusfield") { field(action[1]).focus(); field(action[1]).fire("focus", {}); }
     else signature.fire("keydown", { key: action[1], shiftKey: action[2] });
-    steps.push({ action: action, readout: readout() });
+    steps.push({ action: action, ...snapshot() });
   }
   await Promise.all(document.getElementById("confirm").fire("click", {}));
   console.log(JSON.stringify({ steps: steps, moves: moves, sent: sent }));
@@ -556,34 +603,93 @@ def test_settling_rounds_first_and_keeps_every_edge_on_the_page(start_editor, tm
     assert result["violations"] == []
 
 
+def _zoom_of(page) -> float:
+    """The page's own fit zoom for the fake 1000 x 1000 workspace, for computing drag paths in CSS pixels."""
+    return max(0.2, min(4, min(968 / page[0], 968 / page[1])))
+
+
+@pytest.mark.parametrize("page", [(595, 842), (595.276, 841.89)], ids=["595 x 842 pt", "595.276 x 841.89 pt"])
+def test_a_free_drag_makes_the_flat_signature_strip(start_editor, tmp_path, page):
+    """The English treaty strip: drag the corner until the rectangle is 88 x 19 pt, the strip the signature line has."""
+    dx, dy = round((88 - 200) * _zoom_of(page), 2), round((19 - 100) * _zoom_of(page), 2)
+    actions = [["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[dx, dy]]]]
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, *page)))
+    status, _, html = get(http, url)
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
+    )
+    assert result["sent"]["body"] == {"x": 0, "y": 0, "width": 88, "height": 19}
+    assert post(http, url + "confirm", result["sent"]["body"]) == (200, {"ok": True, **result["sent"]["body"]})
+    assert running.finish()["placement"] == SignaturePlacement(2, 0, 0, 88, 19)
+
+
+def test_a_shift_drag_keeps_the_picture_shape_while_making_a_flat_strip(start_editor, tmp_path):
+    """Shift held: the same drag cannot leave the 600 x 368 picture's 2:1 shape (88 x 44, not 88 x 19)."""
+    page = (595, 842)
+    dx, dy = round((88 - 200) * _zoom_of(page), 2), round((19 - 100) * _zoom_of(page), 2)
+    actions = [["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[dx, dy]], True]]
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, *page)))
+    status, _, html = get(http, url)
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
+    )
+    assert result["sent"]["body"] == {"x": 0, "y": 0, "width": 88, "height": 44}
+    assert post(http, url + "confirm", result["sent"]["body"]) == (200, {"ok": True, **result["sent"]["body"]})
+    assert running.finish()["placement"] == SignaturePlacement(2, 0, 0, 88, 44)
 @pytest.mark.parametrize("page", [(595, 842), (595.276, 841.89)], ids=["595 x 842 pt", "595.276 x 841.89 pt"])
 @pytest.mark.parametrize(
     ("actions", "expected"),
     [
         ([["drag", "signature", [[300, 0], [900, 0], [20000, 0]]]], {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)}),
         ([["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["key", "ArrowRight", True], ["key", "ArrowRight", True]], {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)}),
-        ([["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[30.04, 20], [300, 200], [20000, 20000]]]], {595: (0, 0, 595, 297.5), 595.276: (0, 0, 595.276, 297.6)}),
+        # Shift keeps the shape the drag began with (here 2:1), as the resize always used to.
+        ([["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[30.04, 20], [300, 200], [20000, 20000]], True]], {595: (0, 0, 595, 297.5), 595.276: (0, 0, 595.276, 297.6)}),
+        # Without Shift the corner resizes freely in both directions, still kept on the page.
+        # On the fractional page the rounded edge (841.9) would leave the page, so the page's own 841.89 wins.
+        ([["drag", "signature", [[-200, -100], [-20000, -20000]]], ["drag", "handle", [[30.04, 20], [300, 200], [20000, 20000]]]], {595: (0, 0, 595, 842), 595.276: (0, 0, 595.276, 841.89)}),
         # An edge the rectangle already touches leaves no room to grow: an outward drag changes nothing, an inward one still shrinks.
         (
-            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]]]],
+            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]], True]],
             {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)},
         ),
         (
-            [["drag", "signature", [[0, 300], [0, 900], [0, 20000]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]]]],
+            [["drag", "signature", [[0, 300], [0, 900], [0, 20000]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]], True]],
             {595: (100, 742, 200, 100), 595.276: (100, 741.89, 200, 100)},
         ),
+        # Free resize at an edge: the pinned axis stays, the other one grows to the page edge.
         (
-            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -28.74], [200, 100]]]],
+            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]]]],
+            {595: (395, 100, 200, 742), 595.276: (395.276, 99.99, 200, 741.9)},
+        ),
+        (
+            [["drag", "signature", [[0, 300], [0, 900], [0, 20000]]], ["drag", "handle", [[40, 20], [300, 150], [20000, 20000]]]],
+            {595: (100, 742, 495, 100), 595.276: (99.976, 741.89, 495.3, 100)},
+        ),
+        (
+            [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -28.74], [200, 100]], True]],
             {595: (395, 100, 200, 100), 595.276: (395.276, 100, 200, 100)},
         ),
     ],
     ids=[
         "dragged against the right edge",
         "pushed past the right edge with Shift + ArrowRight",
-        "dragged to the corner and resized to the page width",
-        "resized outward at the right edge: the width stays",
-        "resized outward at the bottom edge: the height stays",
-        "shrunk at the right edge, then grown back to where it started",
+        "Shift drag to the corner keeps the shape and fills the page width",
+        "free drag to the corner fills the page",
+        "Shift resized outward at the right edge: the width stays",
+        "Shift resized outward at the bottom edge: the height stays",
+        "free resize outward at the right edge: the width stays, the height runs to the bottom",
+        "free resize outward at the bottom edge: the height stays, the width runs to the right",
+        "shrunk at the right edge with Shift, then grown back to where it started",
     ],
 )
 def test_the_page_confirms_what_its_readout_shows_and_the_server_accepts_it(start_editor, tmp_path, page, actions, expected):
@@ -608,12 +714,12 @@ def test_the_page_confirms_what_its_readout_shows_and_the_server_accepts_it(star
 
 
 @pytest.mark.parametrize("page", [(595, 842), (595.276, 841.89)], ids=["595 x 842 pt", "595.276 x 841.89 pt"])
-def test_a_handle_drag_at_an_edge_shrinks_on_request_and_grows_back_no_further_than_it_started(start_editor, tmp_path, page):
+def test_a_shift_handle_drag_at_an_edge_shrinks_on_request_and_grows_back_no_further_than_it_started(start_editor, tmp_path, page):
     """Inward it still shrinks (about 50 pt for this drag); outward again it returns to the width the drag began with, not beyond."""
     right = {595: 395, 595.276: 395.276}[page[0]]  # the page's own value at the edge (tidied), as Confirm sends it
     # Shrunk, the rectangle no longer touches the edge, so x is shown rounded like any other value.
     shrunk = [{595: 395, 595.276: 395.3}[page[0]], 100, 150, 75]
-    actions = [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -28.74], [200, 100]]]]
+    actions = [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -28.74], [200, 100]], True]]
     running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, *page)))
     status, _, html = get(http, url)
     assert status == 200
@@ -626,5 +732,95 @@ def test_a_handle_drag_at_an_edge_shrinks_on_request_and_grows_back_no_further_t
         _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
     )
     assert result["moves"][-2:] == [shrunk, [right, 100, 200, 100]]
+    assert post(http, url + "confirm", result["sent"]["body"]) == (200, {"ok": True, **result["sent"]["body"]})
+    running.finish()
+
+
+@pytest.mark.parametrize("page", [(595, 842), (595.276, 841.89)], ids=["595 x 842 pt", "595.276 x 841.89 pt"])
+def test_a_free_handle_drag_shrinks_in_width_and_height_separately(start_editor, tmp_path, page):
+    """Free resize moves each axis by its own pointer distance: the same corner drag shrinks 50 pt in width and 8 pt in height."""
+    right = {595: 395, 595.276: 395.276}[page[0]]
+    shrunk = [{595: 395, 595.276: 395.3}[page[0]], 100, 150, 92]
+    actions = [["drag", "signature", [[300, 0], [900, 0], [20000, 0]]], ["drag", "handle", [[-57.48, -9.2], [200, 100]]]]
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, *page)))
+    status, _, html = get(http, url)
+    assert status == 200
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
+    )
+    # The second move measures from the drag's origin (200 x 100), so growing 100 px raises the height to 187 pt.
+    assert result["moves"][-2:] == [shrunk, [right, 100, 200, 187]]
+    assert post(http, url + "confirm", result["sent"]["body"]) == (200, {"ok": True, **result["sent"]["body"]})
+    running.finish()
+    
+
+@pytest.mark.parametrize(
+    ("values", "expected_invalid", "expected_reason"),
+    [
+        ({"x": "88.4", "y": "700.2", "width": "88.4", "height": "19"}, [], None),
+        # The width clamps onto the page only together with x: both are named, either way the rectangle is unchanged.
+        ({"x": "88.4", "y": "700.2", "width": "30000", "height": "19"}, ["x", "width"], "width does not stay on the page"),
+        ({"x": "abc", "y": "700.2", "width": "88.4", "height": "19"}, ["x"], "x is not a number"),
+        ({"x": "88.4", "y": "700.2", "width": "88.4", "height": "-5"}, ["height"], "height is negative"),
+        ({"x": "600", "y": "700.2", "width": "88.4", "height": "19"}, ["x"], "x does not stay on the page"),
+    ],
+)
+def test_toolbar_numbers_apply_and_bad_values_are_refused_in_place(start_editor, tmp_path, values, expected_invalid, expected_reason):
+    """Enter applies all four numbers through the settle rule; anything the server would refuse keeps the rectangle unchanged."""
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, 595, 842)))
+    status, _, html = get(http, url)
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps([["edit", values]])),
+    )
+    step = result["steps"][-1]
+    if expected_reason is None:
+        assert step["readout"] == [88.4, 700.2, 88.4, 19]
+        assert step["errorShown"] is False and step["invalid"] == []
+        assert result["sent"]["body"] == {"x": 88.4, "y": 700.2, "width": 88.4, "height": 19}
+        assert post(http, url + "confirm", result["sent"]["body"])[0] == 200
+        assert running.finish()["placement"] == SignaturePlacement(2, 88.4, 700.2, 88.4, 19)
+    else:
+        assert step["readout"] == [100, 100, 200, 100]  # refused: the rectangle is unchanged
+        assert step["errorShown"] is True and expected_reason in step["errorText"]
+        assert step["invalid"] == expected_invalid
+        assert result["sent"]["body"] == {"x": 100, "y": 100, "width": 200, "height": 100}  # Confirm still sends the shown values
+        assert post(http, url + "confirm", result["sent"]["body"])[0] == 200
+        assert running.finish()["placement"] == SignaturePlacement(2, 100, 100, 200, 100)
+
+
+def test_clicking_the_page_hands_the_keyboard_back_to_the_signature(start_editor, tmp_path):
+    """A field steals the arrow keys while it is focused; a click on the page gives them back, and the hint says so."""
+    actions = [
+        ["focusfield", "x"],
+        ["edit", {"x": "120", "y": "100", "width": "200", "height": "100"}],
+        ["blankclick", None],
+        ["key", "ArrowRight", False],
+    ]
+    running, http, url, _ = start_editor(geometry=PageGeometry(PageBox(0, 0, 595, 842)))
+    status, _, html = get(http, url)
+    state = html.decode().split('id="penyaku-state">', 1)[1].split("</script>", 1)[0]
+    result = _run_js(
+        tmp_path,
+        _FAKE_DOM.replace("__STATE__", json.dumps(state)),
+        _script(html.decode(), _PLACEMENT_BLOCK),
+        _script(html.decode(), _APP_BLOCK),
+        _PAGE_SCENARIO.replace("ACTIONS", json.dumps(actions)),
+    )
+    steps = result["steps"]
+    assert steps[0]["focusState"].startswith("Arrow keys move the signature.")  # the page starts with the keyboard on the signature
+    assert steps[1]["focusState"].startswith("Editing the numbers")
+    assert steps[3]["focusState"].startswith("Arrow keys move the signature.")
+    assert steps[3]["signatureFocused"] >= 2  # the blank click focused the signature again
+    assert steps[4]["readout"] == [121, 100, 200, 100]  # the arrow key moved the rectangle again
     assert post(http, url + "confirm", result["sent"]["body"]) == (200, {"ok": True, **result["sent"]["body"]})
     running.finish()

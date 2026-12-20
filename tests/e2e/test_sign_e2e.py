@@ -18,6 +18,7 @@ from tests.conftest import (
     pdf_text,
     render_page,
 )
+from tests.support.pdf_sources import make_pillow_pdf, pillow_page_size
 from tests.support.pixels import bbox_of, region_is_color
 
 WHITE = (255, 255, 255)
@@ -40,6 +41,10 @@ def placement(page, x, y, width, height) -> list[str]:
 
 def _within(actual, expected, tolerance: int) -> bool:
     return all(abs(a - e) <= tolerance for a, e in zip(actual, expected, strict=False))
+
+
+def _pillow_pdf(tmp_path: Path, mode: str) -> Path:
+    return make_pillow_pdf(tmp_path / f"pillow-{mode}.pdf", mode)
 
 
 def signature_dictionary(pdf: Path, index: int = 0) -> dict:
@@ -109,6 +114,76 @@ def test_default_output_name_is_stem_signed_pdf(run_cli, pdf_fixtures, image_fix
     assert result.exit_code == 0, result.stderr
     assert (tmp_path / "contract.signed.pdf").is_file()
     assert result.stdout == f"{tmp_path / 'contract.signed.pdf'}\n"
+
+
+# --- PDFs generated live with Pillow (the scan/picture-to-PDF path, ADR 0009) ----
+
+
+@pytest.mark.parametrize("mode", ["rgb", "1-bit", "alpha-source"])
+def test_pillow_generated_pdfs_take_an_image_signature_and_render_identically(run_cli, image_fixtures, tmp_path, mode):
+    source = _pillow_pdf(tmp_path, mode)
+    output = tmp_path / "signed.pdf"
+    result = run_cli("sign", source, "--image", image_fixtures / "signature-transparent.png", *placement(1, 100, 700, 150, 60), "-o", output)
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout == f"{output}\n"
+
+    # Incremental update: the original bytes (with the 65536 free-list head) come first, unchanged.
+    assert output.read_bytes().startswith(source.read_bytes())
+    assert b"0000000000 65536 f" in output.read_bytes()
+    assert pdf_pages(output) == 1
+
+    page_width, page_height = pillow_page_size(mode)
+    before, after = render_page(source, 1), render_page(output, 1)
+    assert before.size == after.size == (round(page_width), round(page_height))  # 72 dpi: one pixel per point
+    box = (100, 700, 250, 760)
+    patched = after.copy()
+    patched.paste(before.crop(box), box)
+    from PIL import ImageChops
+
+    assert ImageChops.difference(before, patched).getbbox() is None  # outside the rectangle the page is unchanged
+    assert ImageChops.difference(before.crop(box), after.crop(box)).getbbox() is not None  # the stamp is there
+    scale_x, scale_y = 150 / 200, 60 / 100
+    left, top, right, bottom = TRANSPARENT_OPAQUE
+    expected = (
+        round(100 + left * scale_x), round(700 + top * scale_y),
+        round(100 + (right + 1) * scale_x) - 1, round(700 + (bottom + 1) * scale_y) - 1,
+    )
+    assert _within(bbox_of(after, GREEN), expected, 1)
+
+
+def test_pillow_generated_pdf_takes_a_visible_certificate_signature_that_poppler_validates(run_cli, certificate_fixtures, image_fixtures, passphrase_file, tmp_path):
+    source = _pillow_pdf(tmp_path, "rgb")
+    output = tmp_path / "cert-signed.pdf"
+    result = run_cli(
+        "sign", source, "--pkcs12", certificate_fixtures / "test-signer-a.p12", "--password-file", passphrase_file,
+        "--image", image_fixtures / "signature-top-bottom.png", *placement(1, 100, 700, 150, 60), "-o", output,
+    )
+    assert result.exit_code == 0, result.stderr
+    report = pdf_signatures(output)
+    assert "Signature Field Name: Signature1" in report
+    assert "Signature Validation: Signature is Valid." in report
+    page = render_page(output, 1)
+    assert _within(bbox_of(page, BLUE), (100, 700, 249, 729), 1)    # top half of the picture
+    assert _within(bbox_of(page, GREEN), (100, 730, 249, 759), 1)   # bottom half
+    assert _openssl_verifies_signature(output, certificate_fixtures / "test-root-ca.crt.pem", tmp_path)
+
+
+def test_a_pillow_pdf_with_a_real_cross_reference_defect_is_still_invalid_pdf(run_cli, image_fixtures, tmp_path):
+    """The compat shim tolerates the 65536 head only; a broken entry elsewhere still fails (ADR 0009)."""
+    source = _pillow_pdf(tmp_path, "rgb")
+    data = source.read_bytes()
+    table = data.index(b"xref\n")
+    counts = data[table:].split(b"\n", 2)[1]  # e.g. b"0 7"
+    entry = data.index(b"\n", data.index(b"\n", table + len(b"xref\n")) + 1) + 1  # start of the second entry (object 1)
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(data[:entry + 11] + b"99999" + data[entry + 16:])  # its generation field
+    assert broken.read_bytes()[entry:entry + 20].split()[1] == b"99999"
+    assert counts
+
+    result = run_cli("--json", "sign", broken, "--image", image_fixtures / "signature-transparent.png", *placement(1, 100, 700, 150, 60), "-o", tmp_path / "out.pdf")
+    assert result.exit_code == 5, result
+    assert json.loads(result.stdout)["error"]["code"] == "INVALID_PDF"
+    assert "Illegal generation 99999" in json.loads(result.stdout)["error"]["message"]
 
 
 # --- A2/A3: certificate signatures ---------------------------------------------

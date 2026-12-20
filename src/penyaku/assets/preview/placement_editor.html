@@ -13,10 +13,23 @@ body { margin: 0; display: flex; flex-direction: column; background: #e6e9ee; co
 header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between;
          padding: 8px 16px; background: #ffffff; border-bottom: 1px solid #cfd5de; }
 h1 { font-size: 15px; font-weight: 600; margin: 0; }
-#hint { color: #5b6472; font-size: 13px; }
+/* One line each, never empty space or reflowed: a message that appears between a button's
+   pointerdown and pointerup would move the buttons and silently eat the click. */
+/* min-width 0 + overflow hidden: the block keeps its granted width no matter what the two
+   lines say, so nothing in the header ever moves under the pointer between down and up. */
+#head-left { flex: 0 1 38em; min-width: 0; overflow: hidden; }
+#hint, #edit-error { color: #5b6472; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hint .state { color: #1f5fbf; font-weight: 600; }
+/* The reserved line keeps its height when empty, so an error that appears on blur
+   (mousedown on a button blurs a focused field) cannot move the button before pointerup. */
+#edit-error { color: #b71c1c; min-height: 1.45em; }
 #readout { display: flex; flex-wrap: wrap; gap: 6px 14px; font-variant-numeric: tabular-nums; }
 #readout span { white-space: nowrap; }
-#readout output { font-weight: 600; display: inline-block; min-width: 4.5em; text-align: right; }
+#readout label { cursor: text; }
+#readout input { width: 5em; font: inherit; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right;
+                 padding: 2px 6px; border: 1px solid #aab2bf; border-radius: 4px; background: #fff; color: inherit; }
+#readout input:focus { outline: 2px solid #1f5fbf; outline-offset: -1px; }
+#readout input.invalid { border-color: #c62828; color: #b71c1c; }
 #zoom { display: flex; gap: 6px; }
 button { font: inherit; padding: 5px 12px; border: 1px solid #aab2bf; border-radius: 6px; background: #fff;
          color: inherit; cursor: pointer; }
@@ -29,12 +42,16 @@ main { flex: 1; overflow: auto; padding: 16px; }
 #page { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 #signature { position: absolute; display: block; touch-action: none; cursor: grab;
              outline: 2px dashed #1f5fbf; outline-offset: 1px; }
-#signature:focus-visible { outline-style: solid; }
+#signature:focus-visible, #signature.kb-focus { outline-style: solid; }
 #signature:active { cursor: grabbing; }
 #signature img { width: 100%; height: 100%; display: block; pointer-events: none; user-select: none;
                  -webkit-user-drag: none; }
-#handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%;
-          background: #fff; border: 2px solid #1f5fbf; cursor: nwse-resize; touch-action: none; }
+/* The whole 24x24 square is the grab target; only the dot is painted, so a press near the
+   corner always resizes and never turns into a move of the whole rectangle. */
+#handle { position: absolute; right: -12px; bottom: -12px; width: 24px; height: 24px;
+          touch-action: none; cursor: nwse-resize; }
+#handle::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 8px; height: 8px;
+                 border-radius: 50%; background: #fff; border: 2px solid #1f5fbf; }
 #notice { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: min(90vw, 560px);
           padding: 10px 16px; border-radius: 8px; background: #ffffff; border: 1px solid #cfd5de;
           box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
@@ -44,15 +61,16 @@ main { flex: 1; overflow: auto; padding: 16px; }
 </head>
 <body>
 <header>
-  <div>
+  <div id="head-left">
     <h1>Place the signature</h1>
-    <div id="hint">Drag the signature · arrow keys 1 pt · Shift + arrow 10 pt · drag the corner to resize</div>
+    <div id="hint"><span class="state" id="hint-state"></span> <span id="hint-text">Drag the signature · drag the corner to resize (Shift keeps the shape) · type in x, y, width, height and press Enter · click the page to nudge with the arrow keys (1 pt, Shift + arrow 10 pt)</span></div>
+    <div id="edit-error" role="alert"></div>
   </div>
   <div id="readout">
-    <span>x <output id="x">0</output> pt</span>
-    <span>y <output id="y">0</output> pt</span>
-    <span>width <output id="width">0</output> pt</span>
-    <span>height <output id="height">0</output> pt</span>
+    <span><label for="x">x</label> <input id="x" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"> pt</span>
+    <span><label for="y">y</label> <input id="y" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"> pt</span>
+    <span><label for="width">width</label> <input id="width" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"> pt</span>
+    <span><label for="height">height</label> <input id="height" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"> pt</span>
   </div>
   <div id="zoom">
     <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
@@ -67,7 +85,7 @@ main { flex: 1; overflow: auto; padding: 16px; }
     <img id="page" alt="The page that will be signed" draggable="false">
     <div id="signature" tabindex="0" role="application" aria-label="Signature: drag to move, arrow keys to nudge">
       <img id="signature-image" alt="Signature" draggable="false">
-      <div id="handle" aria-label="Resize the signature"></div>
+      <div id="handle" aria-label="Resize the signature: drag freely, hold Shift to keep the shape"></div>
     </div>
   </div>
 </main>
@@ -104,8 +122,11 @@ function settlePlacement(placement, page) {
   const stage = byId("stage");
   const signature = byId("signature");
   const handle = byId("handle");
+  const hint = byId("hint");
+  const editError = byId("edit-error");
   const notice = byId("notice");
-  const outputs = { x: byId("x"), y: byId("y"), width: byId("width"), height: byId("height") };
+  const fields = { x: byId("x"), y: byId("y"), width: byId("width"), height: byId("height") };
+  const names = Object.keys(fields);
   byId("page").src = state.pageUrl;
   byId("signature-image").src = state.signatureUrl;
 
@@ -127,6 +148,10 @@ function settlePlacement(placement, page) {
     height = settled.height;
   }
 
+  function placement() {
+    return { x, y, width, height };
+  }
+
   function fitZoom() {
     const free = Math.min((workspace.clientWidth - 32) / state.pageWidth, (workspace.clientHeight - 32) / state.pageHeight);
     return Math.max(0.2, Math.min(4, free));
@@ -139,10 +164,9 @@ function settlePlacement(placement, page) {
     signature.style.top = y * zoom + "px";
     signature.style.width = width * zoom + "px";
     signature.style.height = height * zoom + "px";
-    outputs.x.textContent = String(x);
-    outputs.y.textContent = String(y);
-    outputs.width.textContent = String(width);
-    outputs.height.textContent = String(height);
+    for (const name of names) {
+      if (document.activeElement !== fields[name]) fields[name].value = String(placement()[name]);
+    }
   }
 
   function nudge(dx, dy) {
@@ -152,11 +176,19 @@ function settlePlacement(placement, page) {
     render();
   }
 
-  // Resizing keeps the aspect ratio the rectangle had when the drag began; the signature never leaves the page.
-  function resizeTo(requested, ratio) {
-    const widest = Math.max(10, Math.min(state.pageWidth - x, (state.pageHeight - y) / ratio));
-    width = Math.min(Math.max(10, requested), widest);
-    height = width * ratio;
+  // Resizing is free (width and height follow the pointer separately); with Shift held, the
+  // shape the drag began with is kept: the height is the width times the starting ratio. The
+  // rectangle never leaves the page, and the 10 pt minimum of either axis is kept.
+  function resizeTo(requestedWidth, requestedHeight, origin, keepShape) {
+    if (keepShape) {
+      const ratio = origin.height / origin.width;
+      const widest = Math.max(10, Math.min(state.pageWidth - x, (state.pageHeight - y) / ratio));
+      width = Math.min(Math.max(10, requestedWidth), widest);
+      height = width * ratio;
+    } else {
+      width = Math.min(Math.max(10, requestedWidth), Math.max(10, state.pageWidth - x));
+      height = Math.min(Math.max(10, requestedHeight), Math.max(10, state.pageHeight - y));
+    }
     settle();
     render();
   }
@@ -166,8 +198,8 @@ function settlePlacement(placement, page) {
     event.preventDefault();
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
-    const origin = { px: event.clientX, py: event.clientY, x: x, y: y, width: width };
-    const move = (e) => onMove(e.clientX - origin.px, e.clientY - origin.py, origin);
+    const origin = { px: event.clientX, py: event.clientY, x: x, y: y, width: width, height: height };
+    const move = (e) => onMove(e.clientX - origin.px, e.clientY - origin.py, origin, e.shiftKey);
     const end = () => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", end);
@@ -180,7 +212,6 @@ function settlePlacement(placement, page) {
 
   signature.addEventListener("pointerdown", (event) => {
     if (done || event.target === handle) return;
-    signature.focus();
     startDrag(event, (dx, dy, origin) => {
       x = origin.x + dx / zoom;
       y = origin.y + dy / zoom;
@@ -191,8 +222,9 @@ function settlePlacement(placement, page) {
 
   handle.addEventListener("pointerdown", (event) => {
     if (done) return;
-    const ratio = height / width;
-    startDrag(event, (dx, dy, origin) => resizeTo(origin.width + dx / zoom, ratio));
+    startDrag(event, (dx, dy, origin, keepShape) => {
+      resizeTo(origin.width + dx / zoom, origin.height + dy / zoom, origin, keepShape);
+    });
   });
 
   signature.addEventListener("keydown", (event) => {
@@ -214,6 +246,126 @@ function settlePlacement(placement, page) {
     fitted = fit;
     render();
   }
+
+  // --- the numbers: shown, editable, and always what Confirm sends -------------------------
+
+  function syncInputs() {
+    const values = placement();
+    for (const name of names) fields[name].value = String(values[name]);
+  }
+
+  function clearEditMarks() {
+    for (const name of names) fields[name].classList.remove("invalid");
+    editError.textContent = "";
+  }
+
+  function parseValue(text) {
+    const trimmed = text.trim();
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  // Enter applies all four numbers through the same rule as dragging (round to 0.1 pt, keep
+  // the rectangle on the page). Anything that is not such a number, is negative, or would
+  // leave the page is refused in place: a message names the fields, the rectangle is unchanged.
+  function applyEdits() {
+    const typed = {};
+    const refused = {};
+    for (const name of names) {
+      const value = parseValue(fields[name].value);
+      if (value === null) refused[name] = "is not a number";
+      else if (value < 0) refused[name] = "is negative";
+      else typed[name] = value;
+    }
+    if (Object.keys(refused).length === 0) {
+      const settled = settlePlacement(typed, { width: state.pageWidth, height: state.pageHeight });
+      // Anything settlePlacement would change beyond rounding (the 0.1 pt floor, the page edges)
+      // is a rectangle the page refuses to apply, exactly like the server refuses it later.
+      for (const name of names) {
+        if (Math.abs(settled[name] - roundToTenth(typed[name])) > 1e-9) {
+          refused[name] = "does not stay on the page";
+        }
+      }
+    }
+    if (Object.keys(refused).length > 0) {
+      for (const name of names) fields[name].classList.toggle("invalid", name in refused);
+      editError.textContent = "Not applied: " + Object.keys(refused).map((name) => name + " " + refused[name]).join("; ")
+        + ". The rectangle is unchanged.";
+      syncInputs();
+      return false;
+    }
+    x = typed.x;
+    y = typed.y;
+    width = typed.width;
+    height = typed.height;
+    settle();
+    render();
+    syncInputs();  // including the focused field: the display is what Confirm will send
+    clearEditMarks();
+    return true;
+  }
+
+  for (const name of names) {
+    const field = fields[name];
+    field.addEventListener("focus", () => {
+      field.select();
+      updateHint();
+    });
+    // Leaving a field commits what you typed (same rule as Enter); only Escape discards.
+    // Tabbing from x to y therefore keeps x, and the display never diverges from the rectangle.
+    field.addEventListener("blur", () => {
+      applyEdits();
+      updateHint();
+    });
+    field.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        applyEdits();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        syncInputs();
+        clearEditMarks();
+        field.blur();
+      }
+    });
+  }
+
+  // --- where the keyboard is, said out loud ------------------------------------------------
+
+  // The bold lead says at a glance what the keyboard does right now; the rest stays static.
+  const hintText = byId("hint-text");
+
+  function updateHint() {
+    const active = document.activeElement;
+    const nudging = active === signature;
+    const editing = active !== null && active.tagName === "INPUT";
+    byId("hint-state").textContent = nudging ? "Arrow keys move the signature."
+      : editing ? "Editing the numbers: Enter applies all four, Esc restores them."
+      : "Nothing is focused: click the page for the arrow keys.";
+    hintText.textContent = nudging
+      ? "1 pt per press, Shift + arrow 10 pt; type exact numbers in x, y, width, height instead."
+      : editing
+        ? "The arrow keys edit the text while a field is focused."
+        : "Drag the signature · drag the corner to resize (Shift keeps the shape) · type in x, y, width, height and press Enter.";
+  }
+
+  signature.addEventListener("focus", () => {
+    signature.classList.add("kb-focus");
+    updateHint();
+  });
+  signature.addEventListener("blur", () => {
+    signature.classList.remove("kb-focus");
+    updateHint();
+  });
+
+  // A click anywhere that is not a field or a button returns the keyboard to the signature,
+  // so the arrow keys stop working nowhere silently.
+  document.addEventListener("pointerdown", (event) => {
+    if (done || event.target.closest("input, button")) return;
+    signature.focus();
+    updateHint();
+  });
 
   function show(text, isError) {
     notice.textContent = text;
@@ -262,6 +414,7 @@ function settlePlacement(placement, page) {
 
   render();
   signature.focus();
+  updateHint();
 })();
 </script>
 </body>

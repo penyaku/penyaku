@@ -99,6 +99,28 @@ def test_composite_shows_exactly_what_sign_produces_on_rotated_and_cropped_pages
     assert mean < 1.0 and share < 0.02, (largest, mean, share)
 
 
+@pytest.mark.parametrize("mode", ["rgb", "1-bit", "alpha-source"])
+def test_composite_of_a_pillow_generated_pdf(run_cli, image_fixtures, tmp_path, mode):
+    """Pillow-written PDFs (65536 free-list head, ADR 0009) preview through the same stamping path."""
+    from tests.support.pdf_sources import make_pillow_pdf, pillow_page_size
+
+    source = make_pillow_pdf(tmp_path / "pillow.pdf", mode)
+    width, height = pillow_page_size(mode)
+    preview, signed = tmp_path / "preview.png", tmp_path / "signed.pdf"
+    arguments = ["--image", image_fixtures / TOP_BOTTOM, *rectangle(1, 100, 700, 150, 60), "-o", preview, "--json"]
+    result = run_cli("preview", source, *arguments)
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert (document["pageWidth"], document["pageHeight"]) == (width, height)
+    assert (document["imageWidth"], document["imageHeight"]) == (width * SCALE, height * SCALE)
+    assert run_cli("sign", source, "--image", image_fixtures / TOP_BOTTOM, *rectangle(1, 100, 700, 150, 60), "-o", signed).exit_code == 0
+    composite, signed_page = load_file(preview), render_page(signed, 1, dpi=SCALE * 72)
+    assert composite.size == signed_page.size == (width * SCALE, height * SCALE)
+    box = (2 * 100, 2 * 700, 2 * 250, 2 * 760)
+    largest, mean, share = region_difference(composite.crop(box), signed_page.crop(box))
+    assert mean < 1.0 and share < 0.02, (largest, mean, share)
+
+
 def test_composite_of_a_jpeg_signature(run_cli, pdf_fixtures, image_fixtures, tmp_path):
     preview, signed = tmp_path / "preview.png", tmp_path / "signed.pdf"
     arguments = ["--image", image_fixtures / "signature-red.jpg", *rectangle(1, 300, 400, 120, 60)]

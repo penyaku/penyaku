@@ -26,6 +26,7 @@ from penyaku.infrastructure.impl.core.common.atomic_output import write_atomical
 from penyaku.infrastructure.impl.core.signing.acl.certificate_loader import (
     CertificateLoader,
 )
+from penyaku.infrastructure.impl.core.signing.acl.pyhanko_xref_compat import install
 from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import (
     SignatureImageStamp,
     SignatureImageStampStyle,
@@ -39,6 +40,10 @@ _SUBFILTERS = {
 
 # Annotation flag: print the stamp with the page.
 _PRINT_FLAG = 4
+
+# Tolerate the PDF-standard free-list head entry (object 0, generation 65536)
+# that Pillow and the standard's own examples write; see pyhanko_xref_compat.
+install()
 
 
 class PyHankoPdfSigningClient:
