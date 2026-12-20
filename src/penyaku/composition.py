@@ -1,0 +1,55 @@
+"""Composition root: the only module that instantiates concrete adapters.
+
+Everything else depends on the domain's ports; the wiring below decides which
+technology fulfils them (pypdf/PyHanko for signing, LibreOffice for conversion,
+the terminal for passphrase prompts).
+"""
+
+from __future__ import annotations
+
+from penyaku.config.settings import CoreCliSettings, settings_from_environment
+from penyaku.domain.artwork.application.generate_signature_artwork import (
+    GenerateSignatureArtwork,
+)
+from penyaku.domain.conversion.application.convert_to_pdf import ConvertToPdf
+from penyaku.domain.signing.application.sign_pdf import SignPdf
+from penyaku.infrastructure.impl.core.artwork.acl.font_perturbation_generator import (
+    FontPerturbationArtworkGenerator,
+)
+from penyaku.infrastructure.impl.core.artwork.acl.png_artwork_store import (
+    PngArtworkStoreClient,
+)
+from penyaku.infrastructure.impl.core.conversion.acl.libreoffice_converter import (
+    LibreOfficeDocumentConversionClient,
+)
+from penyaku.infrastructure.impl.core.signing.acl.passphrase_prompt import (
+    TerminalPassphrasePromptClient,
+)
+from penyaku.infrastructure.impl.core.signing.acl.pdf_inspector import (
+    PypdfPdfInspectorClient,
+)
+from penyaku.infrastructure.impl.core.signing.acl.pdf_signer import (
+    PyHankoPdfSigningClient,
+)
+
+
+def build_sign_pdf() -> SignPdf:
+    return SignPdf(
+        pdf_inspector=PypdfPdfInspectorClient(),
+        pdf_signer=PyHankoPdfSigningClient(),
+        passphrase_prompt=TerminalPassphrasePromptClient(),
+    )
+
+
+def build_convert_to_pdf(settings: CoreCliSettings | None = None) -> ConvertToPdf:
+    settings = settings or settings_from_environment()
+    return ConvertToPdf(
+        document_converter=LibreOfficeDocumentConversionClient(settings.soffice_override)
+    )
+
+
+def build_generate_signature_artwork() -> GenerateSignatureArtwork:
+    return GenerateSignatureArtwork(
+        generator=FontPerturbationArtworkGenerator(),
+        store=PngArtworkStoreClient(),
+    )

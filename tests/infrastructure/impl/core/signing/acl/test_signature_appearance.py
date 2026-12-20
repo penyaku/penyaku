@@ -1,0 +1,71 @@
+"""SignatureImageStamp: the form matrix that keeps the image upright on rotated/cropped pages."""
+
+from __future__ import annotations
+
+import pytest
+from PIL import Image
+
+from penyaku.domain.signing.model.page_geometry import PageBox, PageGeometry
+from penyaku.domain.signing.model.signature_placement import SignaturePlacement
+from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import (
+    SignatureImageStamp,
+    load_signature_image,
+)
+
+pytest.importorskip("pyhanko")
+
+PLACEMENT = SignaturePlacement(page=1, x=100, y=50, width=200, height=100)
+A4 = PageBox(0, 0, 595, 842)
+
+
+def _stamp(geometry: PageGeometry) -> SignatureImageStamp:
+    image = Image.new("RGBA", (20, 10), (0, 0, 0, 255))
+    return SignatureImageStamp(writer=None, image=image, geometry=geometry, placement=PLACEMENT)  # type: ignore[arg-type]
+
+
+def _apply(matrix, x, y):
+    a, b, c, d, e, f = matrix
+    return (a * x + c * y + e, b * x + d * y + f)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_form_corners_land_on_the_visual_corners(rotation):
+    stamp = _stamp(PageGeometry(A4, rotation=rotation))
+    matrix = stamp._placement_matrix()
+    geometry = stamp._geometry
+    # Form space: image upright with its bottom-left at (0, 0).
+    assert _apply(matrix, 0, 100) == geometry.visual_to_user_space(100, 50)        # top-left of the picture
+    assert _apply(matrix, 200, 100) == geometry.visual_to_user_space(300, 50)      # top-right
+    assert _apply(matrix, 0, 0) == geometry.visual_to_user_space(100, 150)         # bottom-left
+    assert _apply(matrix, 200, 0) == geometry.visual_to_user_space(300, 150)       # bottom-right
+    rect = stamp.user_rect
+    assert rect == geometry.visual_bounds(100, 50, 200, 100)
+
+
+def test_unrotated_matrix_is_a_plain_translation():
+    matrix = _stamp(PageGeometry(A4))._placement_matrix()
+    assert matrix == (1.0, 0.0, 0.0, 1.0, 100, 692)
+
+
+def test_crop_box_offset_is_honoured():
+    stamp = _stamp(PageGeometry(A4, PageBox(100, 200, 500, 700)))
+    assert stamp.user_rect == PageBox(200, 550, 400, 650)
+
+
+def test_load_signature_image_rejects_non_images(image_fixtures):
+    from penyaku.domain.signing.errors import InvalidSignatureImageError
+
+    with pytest.raises(InvalidSignatureImageError):
+        load_signature_image(image_fixtures / "broken.png")
+
+
+def test_load_signature_image_converts_unusual_modes(tmp_path):
+    cmyk = tmp_path / "cmyk.jpg"
+    Image.new("CMYK", (10, 10), (1, 2, 3, 4)).save(cmyk)
+    assert load_signature_image(cmyk).mode == "RGB"
+    gif = tmp_path / "x.gif"
+    Image.new("RGB", (10, 10)).save(gif)
+    from penyaku.domain.signing.errors import InvalidSignatureImageError
+
+    with pytest.raises(InvalidSignatureImageError):
+        load_signature_image(gif)

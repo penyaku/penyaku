@@ -1,0 +1,10 @@
+.venv/
+dist/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+uv.lock.bak
+# Scratch outputs from manual runs.
+*.signed.pdf
+.ruff_cache/
