@@ -1,0 +1,37 @@
+{
+  "name": "penyaku",
+  "version": "0.2.0",
+  "description": "Launcher for Penyaku, the local-first e-signature CLI and MCP server (the real program ships from PyPI; npx penyaku runs it via uvx)",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "penyaku": "./bin.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin.js",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/penyaku/penyaku.git",
+    "directory": "software/mcp-server/npm"
+  },
+  "bugs": {
+    "url": "https://github.com/penyaku/penyaku/issues"
+  },
+  "homepage": "https://www.penyaku.com/",
+  "keywords": [
+    "pdf",
+    "signature",
+    "e-signature",
+    "pades",
+    "mcp",
+    "penyaku"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
