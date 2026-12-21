@@ -55,13 +55,16 @@ src/penyaku/
 │       │                          # pdf_page_renderer (PDFium), coordinate_grid, local_placement_editor (http.server page)
 │       ├── conversion/acl/        # libreoffice_converter
 │       └── artwork/acl/           # font_perturbation_generator, perturbation_renderer, font_library, png_artwork_store
-└── gateway/cli/                   # argparse entry point
-    ├── main.py                    # parse → dispatch → present → exit code
-    ├── parser.py                  # argument definitions, --help/epilog, CliUsageError
-    ├── passphrase.py              # --password-file / --password-env → SecretPassphrase
-    ├── presenter.py               # human / JSON output, stdout/stderr separation
-    ├── error_mapper.py            # exception → (code, category, exit status)
-    └── commands/                  # sign.py / convert.py / generate.py / preview.py: arguments → use case input → result
+├── gateway/cli/                   # argparse entry point
+│   ├── main.py                    # parse → dispatch → present → exit code
+│   ├── parser.py                  # argument definitions, --help/epilog, CliUsageError
+│   ├── passphrase.py              # --password-file / --password-env → SecretPassphrase
+│   ├── presenter.py               # human / JSON output, stdout/stderr separation
+│   ├── error_mapper.py            # exception → (code, category, exit status)
+│   └── commands/                  # sign.py / convert.py / generate.py / preview.py: arguments → use case input → result
+└── gateway/mcp/                   # the MCP server (stdio): four tools mirroring the CLI verbs, plus the
+                                   # human-approval gate (one-time tokens, ADR 0010); pure Python - the `mcp`
+                                   # SDK adapter lives in infrastructure/impl/mcp/, wired by composition
 ```
 
 Direction of the dependencies (source code):
@@ -75,7 +78,7 @@ gateway/cli ──► composition ──► infrastructure/impl ──► domain
 - `domain/` imports only the standard library and `penyaku.domain.*`.
 - `application/` knows neither `subprocess` nor PIL, pypdf or pyhanko; it uses the ports only.
 - `infrastructure/` never imports `gateway`; only `composition.py` may import `infrastructure`.
-- `gateway/` depends only on the standard library, `domain`, `config` and `composition` (through which it gets the use cases).
+- `gateway/` depends only on the standard library, `domain`, `config` and `composition` (through which it gets the use cases). The MCP gateway runs the use cases through the same CLI command runners (`gateway/cli/commands/*`) and the same `--json` payloads; the `mcp` SDK itself stays inside `infrastructure/impl/mcp/adapter.py` (handlers injected, so infrastructure never imports the gateway).
 
 ## 3. Mapping to the owner's coding standards
 
@@ -143,7 +146,7 @@ The adapter boundary translates third-party exceptions into domain exceptions (`
 
 ## 6. Composition root
 
-`composition.py` is the only place that instantiates concrete classes: `build_sign_pdf()`, `build_convert_to_pdf(settings)`, `build_generate_signature_artwork()`, `build_preview_signature_placement(settings)`. `gateway/cli/commands/*` call only these factories to get the use cases; the tests build the use cases directly with fake ports. `build_preview_signature_placement` gives the renderer the same signer class `sign` uses, so the composite and the signature cannot drift apart. `config/settings.py` holds the environment variable source (`PENYAKU_SOFFICE`), the default (timeout 120 s) and the defaults of the preview page (`127.0.0.1`, port 0 = chosen by the operating system, open a browser); the soffice lookup order (argument > environment variable > PATH/usual installation locations) lives in `config/soffice.py`, which the conversion adapter calls.
+`composition.py` is the only place that instantiates concrete classes: `build_sign_pdf()`, `build_convert_to_pdf(settings)`, `build_generate_signature_artwork()`, `build_preview_signature_placement(settings)`, and - lazily, so the CLI commands never pay for the SDK import - `build_mcp_server(handlers)` for the MCP protocol adapter. `gateway/cli/commands/*` call only these factories to get the use cases; the tests build the use cases directly with fake ports. `build_preview_signature_placement` gives the renderer the same signer class `sign` uses, so the composite and the signature cannot drift apart. `config/settings.py` holds the environment variable source (`PENYAKU_SOFFICE`), the default (timeout 120 s) and the defaults of the preview page (`127.0.0.1`, port 0 = chosen by the operating system, open a browser); the soffice lookup order (argument > environment variable > PATH/usual installation locations) lives in `config/soffice.py`, which the conversion adapter calls.
 
 ## 7. Flows
 

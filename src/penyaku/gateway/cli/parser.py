@@ -34,7 +34,7 @@ from penyaku.domain.signing.model.signature_placement import DEFAULT_SIGNATURE_W
 
 PROGRAM = "penyaku"
 
-COMMANDS = ("sign", "convert", "generate", "preview")
+COMMANDS = ("sign", "convert", "generate", "preview", "mcp")
 
 COORDINATE_SYSTEM_HELP = """\
 coordinate system (the same for every tool in this product):
@@ -109,6 +109,18 @@ interactive mode (--ui):
 """ + EXIT_CODES_EPILOG
 
 JSON_HELP = "print the result (or the failure) as a single JSON object on stdout"
+
+MCP_EPILOG = """\
+tools (the names mirror the CLI verbs): sign, convert, generate, preview
+  every tool argument mirrors a penyaku CLI option; results and failures are single
+  JSON documents on the tool result (stable fields, error code + message + hint).
+  human-approval gate: a visible signature needs a one-time confirmation token that
+  'preview' mints for the previewed placement (per signer; expires); 'sign' refuses
+  a visible placement without it.
+  configuration (Claude Desktop / Claude Code): run the command 'penyaku mcp',
+  transport stdio. See README.md.
+
+""" + COORDINATE_SYSTEM_HELP + "\n" + EXIT_CODES_EPILOG
 
 GENERATE_EPILOG = f"""\
 styles (see --list-styles): {", ".join(style.id for style in ARTWORK_STYLES)}
@@ -222,6 +234,19 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[json_option],
     )
     _add_preview_options(preview)
+
+    commands.add_parser(
+        "mcp",
+        help="run the MCP server (stdio): the four tools sign, convert, generate, preview",
+        description=(
+            "Serve the Model Context Protocol on stdio until the client closes the connection. "
+            "The tools mirror the CLI verbs and return structured JSON; signing a visible placement "
+            "requires a one-time confirmation token that 'preview' mints (the human-approval gate). "
+            "Point your MCP host (Claude Desktop, Claude Code, ...) at 'penyaku mcp'."
+        ),
+        epilog=MCP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     return parser
 
 

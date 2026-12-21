@@ -4,7 +4,7 @@
 
 > 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
 
-e-signature 的命令行核心，共四项功能：**签署 PDF**（图片签 / 证书签）、**预览签名落点**（给 Agent 看的合成图，或让人拖动签名的本地页面）、**Office 转 PDF**、**生成艺术签名图**。四条命令都遵循同一套约定：结果走 stdout、人类可读状态与错误走 stderr、`--json` 输出单个 JSON 对象、退出码稳定。GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
+e-signature 的命令行核心，共四项功能：**签署 PDF**（图片签 / 证书签）、**预览签名落点**（给 Agent 看的合成图，或让人拖动签名的本地页面）、**Office 转 PDF**、**生成艺术签名图**。四条命令都遵循同一套约定：结果走 stdout、人类可读状态与错误走 stderr、`--json` 输出单个 JSON 对象、退出码稳定。GUI / 服务只需把 `penyaku` 当黑盒子进程调用。对 Agent 宿主，`penyaku mcp` 把同样四个动词作为 MCP server 的 tools 提供（见 [ADR 0010](docs/adr/0010-mcp-server.md)）。
 
 典型流程：
 
@@ -55,7 +55,7 @@ uv build
 
 ```console
 $ penyaku --version
-penyaku 0.2.0
+penyaku 0.3.0
 ```
 
 ```console
@@ -72,6 +72,8 @@ positional arguments:
               name
     preview   preview where a signature image lands: a composite picture, or a
               local page to move it
+    mcp       run the MCP server (stdio): the four tools sign, convert,
+              generate, preview
 
 options:
   -h, --help  show this help message and exit
@@ -609,6 +611,129 @@ penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
 1. 给 Agent 的合成图，用来核对（或调整）坐标。
 2. 给人的本地页面，用来摆放签名图；它输出 `--page 3 --x 120.5 --y 240 --width 150 --height 60`。
 3. 用与预览完全相同的参数签署。
+
+### `penyaku mcp` — MCP server
+
+```console
+$ penyaku mcp --help
+usage: penyaku mcp [-h]
+
+Serve the Model Context Protocol on stdio until the client closes the connection. The tools mirror the CLI verbs and return structured JSON; signing a visible placement requires a one-time confirmation token that 'preview' mints (the human-approval gate). Point your MCP host (Claude Desktop, Claude Code, ...) at 'penyaku mcp'.
+
+options:
+  -h, --help  show this help message and exit
+
+tools (the names mirror the CLI verbs): sign, convert, generate, preview
+  every tool argument mirrors a penyaku CLI option; results and failures are single
+  JSON documents on the tool result (stable fields, error code + message + hint).
+  human-approval gate: a visible signature needs a one-time confirmation token that
+  'preview' mints for the previewed placement (per signer; expires); 'sign' refuses
+  a visible placement without it.
+  configuration (Claude Desktop / Claude Code): run the command 'penyaku mcp',
+  transport stdio. See README.md.
+
+coordinate system (the same for every tool in this product):
+  page numbers are 1-based: --page 1 is the first page.
+  the origin is the top-left corner of the page as it is displayed: the CropBox
+  is applied first, then the page /Rotate.
+  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
+  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
+  right and down and must be > 0.
+  the rectangle must lie entirely inside the visible page (touching the edge is fine).
+  the image is stretched to fill the rectangle; the aspect ratio is not kept
+  (the caller computes it).
+  on rotated or cropped pages the image is still drawn upright at the requested
+  visual position.
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals the input or the signature image, invalid scale or timeout)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
+  1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
+```
+
+`penyaku mcp` 通过 stdio 提供 Model Context Protocol（官方 `mcp` Python SDK，MIT）：四个 CLI 动词成为同名 tools，供 Claude Desktop、Claude Code 等宿主调用。每个 tool 参数与 CLI 选项一一对应（`input`、`output`、`page`、`x`、`y`、`width`、`height`、`image`、`pkcs12`、`password_file`、`password_env`……），每个结果是 `--json` 输出的同一份 JSON 文档——只是用 `tool` 代替 `command`——失败时携带 `code`、`category`、`message` 和一个告诉 Agent 下一步怎么做的 `hint`。坐标系契约与全产品一致。除门禁的内存 token（见下）之外，server 不保存任何状态，也不发出任何网络请求。
+
+`preview` 的结果（合成图同时作为 image content block 返回，人可以在宿主界面里直接看到）：
+
+```json
+{
+  "ok": true,
+  "tool": "preview",
+  "input": "/contracts/contract.pdf",
+  "page": 1,
+  "pageCount": 3,
+  "output": "/contracts/contract.preview.png",
+  "imageWidth": 1190,
+  "imageHeight": 1684,
+  "pageWidth": 595.0,
+  "pageHeight": 842.0,
+  "x": 200.0,
+  "y": 300.0,
+  "width": 150.0,
+  "height": 50.0,
+  "scale": 2.0,
+  "grid": false,
+  "confirmation": {
+    "confirmToken": "u3Kx8sQ2pLmV_y7NwRtZ0aBcD9eF1gHi4jKl6mNo8pQr",
+    "expiresInSeconds": 900,
+    "binding": {
+      "signer": "",
+      "sourceSha256": "abd28c8914581ffede25da871e8ed085b057882393d3886cc67bc540108b9a8c",
+      "imageSha256": "28be3537e9575cb773b49152d1b0aecff3fb552c9f8c834a54f5ab37d6a6a5e1",
+      "page": 1,
+      "x": 200.0,
+      "y": 300.0,
+      "width": 150.0,
+      "height": 50.0
+    }
+  }
+}
+```
+
+#### 人签门禁
+
+通过 MCP 签署默认分两步：凡是可见落点，没有任何一次调用能直接签成。
+
+1. `preview` 渲染合成图，并铸造一次性 `confirmToken`，绑定签署人（`name`，缺省为空）、预览时文档与签名图的 SHA-256（绑定内容而非路径：移动文件没问题，改动内容不行），以及落点。token 900 秒后过期；环境变量 `PENYAKU_MCP_TOKEN_TTL_SECONDS`（> 0 的秒数）可覆盖 TTL，同时最多挂起 128 个 token（最旧的先淘汰）。
+2. 人查看合成图并确认（或不确认）。
+3. `sign` 用完全相同的参数加上 `confirm_token` 重复调用。server 在签署时对实际文件重新计算哈希并比对全部绑定：任何差异——文档内容、图片内容、落点、签署人——都以 `CONFIRMATION_MISMATCH` 失败，且 token 对真正被确认过的绑定仍然有效。未知、过期或已使用的 token 以 `CONFIRMATION_TOKEN_INVALID` 失败；缺 token 以 `CONFIRMATION_REQUIRED` 失败。第一次通过校验的签署调用会消耗 token，即使随后的签署本身失败。token 只存在于 server 进程内存中：server 重启即清空，也不写入任何地方。
+
+token 按签署人区分：`sign` 必须重复铸造 token 时用的 `name`，两个并行任务无法花掉彼此的确认。错误 JSON（门禁有自己的 `confirmation` 类别）：
+
+```json
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+```
+
+不可见证书签名（`invisible`，不画任何东西）在本版本**不在门禁范围内**：没有给人看的落点，而只基于元数据的确认可以被 Agent 自己完成。这是 v1 的明确范围决定；设计记录与备选方案见 [ADR 0010](docs/adr/0010-mcp-server.md)。
+
+#### 接入 Claude Desktop / Claude Code
+
+Penyaku 尚未发布到 PyPI，配置指向本仓库的一份检出（绝对路径）：
+
+```json
+{
+  "mcpServers": {
+    "penyaku": {
+      "command": "uv",
+      "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]
+    }
+  }
+}
+```
+
+Claude Code 使用同样的结构；最快的方式是：
+
+```console
+$ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp
+```
+
+证书私钥的口令永远不经过模型：用 `password_file` 传文件，或用 `password_env` 传环境变量——该变量必须设置在 `penyaku mcp` 进程的环境中。
 
 ## 输出、JSON 与退出码
 

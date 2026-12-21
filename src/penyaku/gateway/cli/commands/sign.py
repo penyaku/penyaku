@@ -10,7 +10,7 @@ from penyaku.domain.signing.application.param.sign_pdf_param import (
     SignedPdf,
     SignPdfParam,
 )
-from penyaku.domain.signing.model.credentials import CertificateCredentials
+from penyaku.domain.signing.model.credentials import CertificateCredentials, SecretPassphrase
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import (
     SignatureMetadata,
@@ -23,8 +23,12 @@ from penyaku.gateway.cli.passphrase import resolve_passphrase
 PLACEMENT_OPTIONS = ("page", "x", "y", "width", "height")
 
 
-def run_sign(args: argparse.Namespace) -> SignedPdf:
-    """Translate the parsed arguments into a signature request and run the ``SignPdf`` use case."""
+def prepare_sign(args: argparse.Namespace) -> tuple[SignatureRequest, SecretPassphrase | None]:
+    """Translate the parsed arguments into the signature request and its passphrase, without signing.
+
+    ``run_sign`` and the MCP server both go through this: the request is fully built (every
+    usage rule applied) before anything is signed, so a caller can inspect it in between.
+    """
     source = _absolute(args.input)
     image = None if args.image is None else _absolute(args.image)
     placement = _placement(args)
@@ -46,12 +50,13 @@ def run_sign(args: argparse.Namespace) -> SignedPdf:
         ),
         profile=SignatureProfile.PADES if args.pades else SignatureProfile.PKCS7_DETACHED,
     )
-    return build_sign_pdf().sign(
-        SignPdfParam(
-            request=request,
-            passphrase=resolve_passphrase(args.password_file, args.password_env),
-        )
-    )
+    return request, resolve_passphrase(args.password_file, args.password_env)
+
+
+def run_sign(args: argparse.Namespace) -> SignedPdf:
+    """Translate the parsed arguments into a signature request and run the ``SignPdf`` use case."""
+    request, passphrase = prepare_sign(args)
+    return build_sign_pdf().sign(SignPdfParam(request=request, passphrase=passphrase))
 
 
 def _placement(args: argparse.Namespace) -> SignaturePlacement | None:

@@ -13,7 +13,7 @@ def test_version_prints_name_and_version(capsys):
     with pytest.raises(SystemExit) as excinfo:
         parse_arguments(["--version"])
     assert excinfo.value.code == 0
-    assert capsys.readouterr().out == "penyaku 0.2.0\n"
+    assert capsys.readouterr().out == "penyaku 0.3.0\n"
 
 
 def test_top_level_help_names_all_commands_and_exit_codes(capsys):
