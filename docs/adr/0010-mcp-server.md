@@ -1,6 +1,6 @@
 # ADR 0010: MCP server with a human-approval gate
 
-- Status: adopted (2026-12-21)
+- Status: adopted (2026-12-21); owner approved the gate design as-is on 2026-12-21 (one-time confirmToken, TTL 900 s, at most 128 pending, in-process, mismatch does not burn the token, the first sign that validates consumes it; invisible certificate signatures stay ungated in v1)
 - Guarded by: `tests/gateway/mcp/` (gate, payloads, handlers), `tests/e2e/test_mcp_e2e.py` (SDK client over stdio, raw JSON-RPC smoke), `tests/test_dependency_licenses.py` (the `mcp` SDK's licence audit), `tests/gateway/cli/test_readme_consistency.py` (both READMEs document the server)
 
 ## Background

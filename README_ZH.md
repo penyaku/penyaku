@@ -77,9 +77,22 @@ positional arguments:
 
 options:
   -h, --help  show this help message and exit
-  --json      print the result (or the failure) as a single JSON object on
-              stdout
+  --json      print the result (or the failure) as one JSON object on stdout;
+              envelope: {"ok": true|false, "command": ..., on failure "error":
+              {"code", "category", "message"}}
   --version   show program's version number and exit
+
+quick start (copy and run: artwork -> PDF -> placement check -> signed copy):
+  penyaku generate "Alice" --seed 7
+  penyaku convert report.docx
+  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50
+  no desktop (agent workflow): penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
+
+json (--json): success {"ok": true, "command": ..., ...}; failure {"ok": false, "command": ...,
+  "error": {"code", "category", "message"}}. Exit code 0 exactly when "ok" is true.
+
+run "penyaku <command> --help" for a command's options, JSON keys and examples.
 
 exit codes:
   0  success
@@ -107,15 +120,23 @@ usage: penyaku sign [-h] [--json] [-o PATH] [--page N] [--x PT] [--y PT]
                     [--contact-info INFO] [--pades]
                     INPUT
 
-Write a signed copy of INPUT (INPUT itself is never modified).
+Write a signed copy of INPUT (INPUT itself is never modified). Three ways to sign, at
+least one of them (--image may be combined with credentials):
+  1. --image PATH with the five placement options (--page --x --y --width --height, all
+     five or none): the picture is drawn on the page.
+  2. --invisible: certificate signature with nothing drawn (excludes --image and the
+     placement options).
+  3. --pkcs12 PATH, or --cert PATH together with --key PATH: certificate signature.
 
 positional arguments:
   INPUT                 PDF document to sign
 
 options:
   -h, --help            show this help message and exit
-  --json                print the result (or the failure) as a single JSON
-                        object on stdout
+  --json                print the result (or the failure) as one JSON object
+                        on stdout; envelope: {"ok": true|false, "command":
+                        ..., on failure "error": {"code", "category",
+                        "message"}}
   -o PATH, --output PATH
                         output PDF (default: <INPUT stem>.signed.pdf next to
                         INPUT); must not be INPUT
@@ -153,30 +174,17 @@ passphrase:
   --password-env VAR    read the passphrase from environment variable VAR
                         (unset or empty: PASSPHRASE_MISSING)
 
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-passphrase sources (the passphrase never appears on the command line):
-  --password-file PATH  read it from a file ("-" reads stdin); one trailing newline is removed
-  --password-env VAR    read it from the environment variable VAR (unset or empty fails with
-                        PASSPHRASE_MISSING)
-  neither                prompt on the terminal if the key needs a passphrase and stdin is a
-                        TTY; otherwise fail with PASSPHRASE_MISSING
+json (--json) keys: input, output (absolute paths), signatureKind (image or certificate),
+  visible (whether anything is drawn), page, pageCount.
 
-output:
-  the signed copy is written atomically as an incremental update; INPUT is never
-  modified and the original bytes are the prefix of the output. Encrypted PDFs are
-  rejected (ENCRYPTED_PDF_UNSUPPORTED).
+output: the signed copy is written atomically as an incremental update; INPUT is never
+  modified and the original bytes are its prefix. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
 
 exit codes:
   0  success
@@ -188,6 +196,12 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku sign contract.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50
+  penyaku sign contract.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --pkcs12 me.p12 --password-file pass.txt
+  penyaku sign contract.pdf --invisible --pkcs12 me.p12 --password-file pass.txt
+  penyaku sign contract.pdf --cert me.crt --key me.key --password-env PENYAKU_PASSPHRASE
 ```
 
 三种签署方式：
@@ -246,8 +260,10 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --json                print the result (or the failure) as a single JSON
-                        object on stdout
+  --json                print the result (or the failure) as one JSON object
+                        on stdout; envelope: {"ok": true|false, "command":
+                        ..., on failure "error": {"code", "category",
+                        "message"}}
   -o PATH, --output PATH
                         output PDF (default: <INPUT stem>.pdf next to INPUT)
   --soffice PATH        LibreOffice executable (default: $PENYAKU_SOFFICE,
@@ -255,6 +271,14 @@ options:
                         installation locations)
   --timeout SECONDS     seconds to tolerate LibreOffice before killing it (>
                         0; default: 120.0)
+
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
+
+json (--json) keys: input, output (absolute paths), pages (page count of the PDF).
 
 exit codes:
   0  success
@@ -266,6 +290,11 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku convert report.docx
+  penyaku convert report.docx -o report-copy.pdf
+  penyaku convert report.docx --timeout 300 --json
 ```
 
 - 支持扩展名（大小写不敏感）：`.docx .xlsx .pptx .doc .xls .ppt`；输出默认 `<INPUT stem>.pdf`，不得等于输入，原子写入。
@@ -297,8 +326,9 @@ positional arguments:
 
 options:
   -h, --help          show this help message and exit
-  --json              print the result (or the failure) as a single JSON
-                      object on stdout
+  --json              print the result (or the failure) as one JSON object on
+                      stdout; envelope: {"ok": true|false, "command": ..., on
+                      failure "error": {"code", "category", "message"}}
   --list-styles       list the built-in styles (id, name, category, scripts,
                       fonts) and exit
   --style STYLE       style id or auto (default: chosen by the text's script)
@@ -342,6 +372,10 @@ fonts and missing characters:
 limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
   --width/--height 64..4096 px (default width 600), --padding 0..1024 px.
 
+json (--json) keys: text, style, seed, count, images[] (path, style, seed, width, height,
+  missingGlyphs, fallbackFonts, usedFonts); with --list-styles: styles[] (id, name,
+  description, category, scripts, fonts).
+
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
@@ -352,6 +386,11 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku generate "Alice" --seed 7
+  penyaku generate "Alice" --style chinese-running --count 3
+  penyaku generate --list-styles --json
 ```
 
 | 选项 | 说明 |
@@ -457,88 +496,71 @@ usage: penyaku preview [-h] [--json] [-o PATH] --image PATH [--scale N]
 Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height (INPUT itself is never modified).
 
 positional arguments:
-  INPUT                 PDF document to preview (INPUT itself is never
-                        modified)
+  INPUT                 PDF document to preview (never modified)
 
 options:
   -h, --help            show this help message and exit
-  --json                print the result (or the failure) as a single JSON
-                        object on stdout
+  --json                print the result (or the failure) as one JSON object
+                        on stdout; envelope: {"ok": true|false, "command":
+                        ..., on failure "error": {"code", "category",
+                        "message"}}
   -o PATH, --output PATH
                         output PNG of the composite (default: <INPUT
-                        stem>.preview.png next to INPUT); must not be INPUT or
-                        --image; not with --ui
-  --image PATH          PNG (transparency supported) or JPEG drawn in the
-                        rectangle, stretched to fill it
-  --scale N             pixels per point, > 0 and at most 8 (default: 2.0 =
-                        144 dpi, an A4 page becomes 1190 x 1684 px)
-  --grid                overlay a light coordinate grid labelled in points and
-                        the outline of the rectangle
+                        stem>.preview.png); not with --ui
+  --image PATH          PNG (transparency supported) or JPEG, stretched to
+                        fill the rectangle
+  --scale N             pixels per point, > 0, at most 8 (default: 2.0 = 144
+                        dpi)
+  --grid                overlay a coordinate grid labelled in points and the
+                        rectangle outline
   --ui                  interactive mode: a local web page to move the
-                        signature, instead of writing the composite
+                        signature, not a composite picture
 
 placement:
   signature rectangle: required without --ui, the starting rectangle with it
 
   --page N              1-based page number to show
-  --x PT                left edge, points from the visible page's left
-                        (default with --ui: centred)
-  --y PT                top edge, points from the visible page's top (default
-                        with --ui: centred)
-  --width PT            rectangle width in points (> 0; default with --ui:
-                        150, shrunk to fit the page)
-  --height PT           rectangle height in points (> 0; default with --ui:
-                        --width times the image's height/width)
+  --x PT                left edge, points from the page's left (default --ui:
+                        centred)
+  --y PT                top edge, points from the page's top (default --ui:
+                        centred)
+  --width PT            rectangle width in points (> 0; default --ui: 150,
+                        shrunk to fit)
+  --height PT           rectangle height in points (> 0; default --ui: --width
+                        times the image's aspect)
 
 ui:
   interactive mode (--ui)
 
-  --host ADDR           address to serve the page on (default: 127.0.0.1; any
-                        other address requires a token in the URL)
+  --host ADDR           address to serve the page on (default: 127.0.0.1;
+                        other addresses need a URL token)
   --port N              TCP port to serve the page on (default: a free port
-                        chosen by the operating system)
+                        chosen by the OS)
   --timeout SECONDS     seconds to wait for the position to be confirmed or
-                        cancelled (> 0; default: no limit)
+                        cancelled (> 0; default: none)
   --no-open             do not open the page in a browser; just print the URL
 
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-how the composite is made (the default mode):
-  the signature image is stamped onto a temporary copy of INPUT exactly as
-  'penyaku sign --image' stamps it (same placement rules, CropBox and /Rotate
-  applied, stretched to fill the rectangle) and that page is rendered as a
-  viewer displays it, --scale pixels per point: the picture shows what sign
-  will produce. INPUT is never modified; the PNG is written atomically.
+how the composite is made (default mode): the image is stamped onto a
+  temporary copy of INPUT exactly as 'penyaku sign --image' stamps it (same rules,
+  CropBox and /Rotate applied, stretched to fill, at --scale px per point) and the PNG
+  is written atomically.
 
-interactive mode (--ui):
-  serves one self-contained page on a local web server (standard library
-  only, no network request) and blocks until the position is confirmed or
-  cancelled. The URL is printed on stderr, one line, even with --json. The
-  page shows the rendered page with the signature as a draggable element:
-  drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift 10
-  pt), resize it by its bottom-right corner (aspect ratio kept); x, y, width
-  and height in points are shown live.
-  confirm: the rectangle is checked with the rule of sign (entirely on the
-           visible page) and printed on stdout, as arguments for
-           'penyaku sign --image' or as JSON with --json.
-  cancel:  nothing is placed; exit code 130 (Ctrl-C does the same).
-  --timeout ends the wait with PREVIEW_TIMEOUT; otherwise the CLI waits as
-  long as it takes. A browser is opened when a desktop is available
-  (--no-open skips it; not finding one is not an error, the URL is printed).
-  security: bound to 127.0.0.1 by default. With any other --host the URL
-  carries a random token generated for this run and requests without it are
-  refused (403).
+--ui serves a self-contained local page (no network request) and blocks until the
+  position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
+  even with --json. The signature is draggable and resizable (aspect kept); confirm
+  applies the rule of sign. Only 127.0.0.1 is served; other --host requests are
+  refused (403) without the URL token (--no-open skips the browser).
+
+json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
+  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
+json (--json) keys, --ui: input, page, pageCount, x, y, width, height (the
+  --page/--x/--y/--width/--height of sign; without --json stdout is that line).
 
 exit codes:
   0  success
@@ -550,6 +572,11 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku preview report.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+  no desktop (agent workflow; the JSON's page, x, y, width, height feed back to sign):
+  penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
 ```
 
 两种模式，同一套坐标系。`preview` 永不修改 INPUT，也从不签名。
@@ -744,7 +771,7 @@ $ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penya
 
 - **stdout** 只有结果。`--json` 模式：恰好一个 JSON 对象，成功与失败皆然。非 `--json`：失败时为空；成功时是输出文件的绝对路径，`sign`、`convert` 和 `preview` 的合成图各一行，`generate` 每张图一行，`preview --ui` 则是一行 `sign` 参数，便于 `out=$(penyaku sign …)`。
 - **stderr**：人类可读状态/警告/错误（含交互提示）。成功的 `--json` 运行下 stderr 为空，只有 `generate` 的回退字体警告和 `preview --ui` 的 URL 行例外（页面服务开始监听就打印，便于 Agent 转给人）。
-- 非 `--json` 失败时 stderr 输出 `penyaku <command>: error: <message>`，用法错误再跟一行 `(run "penyaku <command> --help" for usage)`；命令尚未确定时的失败输出 `penyaku: error: <message>`。内部错误绝不输出 traceback。
+- 非 `--json` 失败时 stderr 输出 `penyaku <command>: error: <message>`，用法错误再跟一行 `(run "penyaku <command> --help" for usage)`；命令尚未确定时（无参数或未知命令）输出 `penyaku: error: <message>` 再跟一行 `(run "penyaku --help" for usage)`。内部错误绝不输出 traceback。
 
 ### JSON
 

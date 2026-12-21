@@ -131,7 +131,7 @@ def test_preview_help_explains_both_modes_the_coordinate_system_and_the_security
         "--host", "--port", "--timeout", "--no-open",
         "1-based", "top-left", "CropBox", "/Rotate", "stretched", "upright",
         "'penyaku sign --image'", "temporary copy of INPUT", "written atomically",
-        "arrow keys (1 pt, Shift 10", "exit code 130", "PREVIEW_TIMEOUT",
+        "draggable and resizable", "exit code 130",
         "127.0.0.1", "token", "refused (403)", "exit codes", "130  interrupted",
     ):
         assert expected in out
