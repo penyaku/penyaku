@@ -11,7 +11,6 @@ from penyaku.gateway.mcp.payloads import (
     _CATEGORY_HINTS,
     failure,
     gate_failure,
-    internal_failure,
     success,
 )
 
@@ -47,12 +46,13 @@ def test_a_code_without_a_dedicated_hint_falls_back_to_its_category() -> None:
     assert outcome.json["error"]["hint"] == _CATEGORY_HINTS["usage"]
 
 
-def test_internal_failures_never_show_a_traceback() -> None:
-    outcome = internal_failure("sign", RuntimeError("boom /tmp/secret-path"))
+def test_unexpected_exceptions_report_as_internal_error_without_a_traceback() -> None:
+    outcome = failure("sign", RuntimeError("boom /tmp/secret-path"))
     document = outcome.json
     assert document["error"]["code"] == "INTERNAL_ERROR"
     assert document["error"]["category"] == "internal"
     assert "internal error (RuntimeError): boom" in document["error"]["message"]
+    assert document["error"]["hint"] == _CATEGORY_HINTS["internal"]
     assert "Traceback" not in document["error"]["message"]
     assert failure(None, RuntimeError("x")).json["tool"] is None
 

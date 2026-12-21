@@ -117,10 +117,10 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
         input: str,
         image: str,
         page: int,
-        x: float | None = None,
-        y: float | None = None,
-        width: float | None = None,
-        height: float | None = None,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
         scale: float = DEFAULT_PREVIEW_SCALE,
         grid: bool = False,
         output: str | None = None,
@@ -129,10 +129,11 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
         """Render one PDF page with the signature image at the given rectangle into a composite PNG.
 
         The composite (inline image block + 'output' path) shows exactly where the signature would
-        land; show it to a human. The result carries a one-time 'confirmationToken' bound to this
-        document, image, placement and 'name' (the signer the token is for; the later 'sign' call
-        must repeat it). x, y, width and height belong together, in points from the visible page's
-        top-left. 'scale' is pixels per point (> 0, at most 8).
+        land; show it to a human. The result carries a one-time 'confirmToken' (inside the
+        'confirmation' object) bound to this document, image, placement and 'name' (the signer the
+        token is for; the later 'sign' call must repeat it). x, y, width and height are required,
+        in points from the visible page's top-left, exactly as 'penyaku preview' demands. 'scale'
+        is pixels per point (> 0, at most 8).
         """
         return _result(
             handlers.preview(

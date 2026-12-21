@@ -76,22 +76,6 @@ def gate_failure(tool: str, code: str, message: str, hint: str) -> ToolOutcome:
     )
 
 
-def internal_failure(tool: str | None, error: BaseException) -> ToolOutcome:
-    """Every unexpected exception, reported in the same JSON shape - never a bare traceback."""
-    message = f"internal error ({type(error).__name__}): {error}"
-    return ToolOutcome(
-        json={
-            "ok": False,
-            "tool": tool,
-            "error": {
-                "code": "INTERNAL_ERROR",
-                "category": "internal",
-                "message": message,
-                "hint": _CATEGORY_HINTS["internal"],
-            },
-        },
-        is_error=True,
-    )
 
 
 def _hint_for(code: str, category: str) -> str:
