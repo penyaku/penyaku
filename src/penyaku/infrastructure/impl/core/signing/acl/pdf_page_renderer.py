@@ -19,7 +19,7 @@ from PIL import Image
 from penyaku.domain.common.io_errors import (
     translated_read_errors,
 )
-from penyaku.domain.signing.acl.pdf_clients import PdfSigningClient
+from penyaku.domain.signing.acl.pdf_clients import PdfInspectorClient, PdfSigningClient
 from penyaku.domain.signing.errors import PreviewFailedError
 from penyaku.domain.signing.model.page_image import PageImage, PageImageSize
 from penyaku.domain.signing.model.pdf_document import PdfDocument
@@ -31,18 +31,31 @@ from penyaku.infrastructure.impl.core.signing.acl.coordinate_grid import (
 )
 from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import (
     load_signature_image,
+    prepare_signature_image,
 )
 
 
 class PdfiumPdfPageRendererClient:
     """``PdfPageRendererClient`` backed by PDFium; stamps through ``stamper`` (the signer of ``sign``)."""
 
-    def __init__(self, stamper: PdfSigningClient) -> None:
+    def __init__(self, stamper: PdfSigningClient, inspector: PdfInspectorClient) -> None:
         self._stamper = stamper
+        self._inspector = inspector
 
     def signature_image_size(self, image_path: Path) -> tuple[int, int]:
         with load_signature_image(image_path) as image:
             return image.size
+
+    def embedded_image_size(self, request: SignatureRequest) -> tuple[int, int]:
+        """What the stamp embeds: the image prepared exactly as ``stamp_image`` prepares it."""
+        document = self._inspector.inspect(request.source)
+        placement = request.placement
+        assert placement is not None
+        geometry = document.geometry_for(placement.page)
+        prepared = prepare_signature_image(
+            load_signature_image(request.image), (placement.width, placement.height), request.max_ppi
+        )
+        return prepared.resolution.size_px
 
     def render_page(self, pdf_path: Path, page: int, scale: RenderScale) -> PageImage:
         image = _rasterise(pdf_path, page, scale)

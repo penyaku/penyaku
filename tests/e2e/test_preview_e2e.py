@@ -159,6 +159,7 @@ def test_composite_default_output_streams_grid_and_json(run_cli, pdf_fixtures, i
     assert set(document) == {
         "ok", "command", "input", "page", "pageCount", "output", "imageWidth", "imageHeight",
         "pageWidth", "pageHeight", "x", "y", "width", "height", "scale", "grid",
+        "imageSizePx", "imagePpi", "imageWarnings",
     }
     assert (document["ok"], document["command"], document["input"], document["output"], document["pageCount"], document["grid"]) == (
         True, "preview", str(source), str(output), 3, True,

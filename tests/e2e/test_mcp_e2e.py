@@ -62,7 +62,7 @@ def test_the_sdk_client_sees_the_four_tools_with_the_cli_argument_names() -> Non
             assert {"input", "output", "soffice", "timeout"} == schemas["convert"]
             preview_schema = {tool.name: tool.input_schema for tool in listing.tools}["preview"]
             assert {"input", "image", "page", "x", "y", "width", "height", "scale", "grid",
-                    "output", "name"} == set(preview_schema["properties"])
+                    "output", "name", "max_ppi"} == set(preview_schema["properties"])
             # The composite mode demands the whole rectangle, exactly like 'penyaku preview' without --ui.
             assert set(preview_schema["required"]) == {"input", "image", "page", "x", "y", "width", "height"}
             assert listing.tools[0].name in schemas

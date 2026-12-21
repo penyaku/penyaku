@@ -19,6 +19,7 @@ from penyaku.domain.signing.application.param.preview_signature_placement_param 
     SignaturePreview,
 )
 from penyaku.domain.signing.model.placement_session import PlacementSession
+from penyaku.domain.signing.model.image_resolution import ImageResolution, effective_ppi, warnings_for
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 
 
@@ -42,6 +43,9 @@ class PreviewSignaturePlacement:
         request.ensure_placeable_on(document)
         size = self._page_renderer.render_stamped_page(request, document, param.scale, param.grid)
         geometry = document.geometry_for(request.placement.page)
+        rectangle_pt = (request.placement.width, request.placement.height)
+        # What the stamp embedded: the renderer reports it, so the numbers describe the real pixels.
+        prepared_size = self._page_renderer.embedded_image_size(request)
         return SignaturePreview(
             source=request.source,
             output=request.output,
@@ -52,8 +56,16 @@ class PreviewSignaturePlacement:
             page_height=geometry.visible_height,
             image_width=size.width,
             image_height=size.height,
+            image_resolution=ImageResolution(
+                size_px=prepared_size, ppi=effective_ppi(prepared_size, rectangle_pt)
+            ),
             scale=param.scale,
             grid=param.grid,
+            image_rectangle_pt=rectangle_pt,
+            image_warnings=warnings_for(
+                ImageResolution(size_px=prepared_size, ppi=effective_ppi(prepared_size, rectangle_pt)),
+                rectangle_pt,
+            ),
         )
 
     def choose_placement(self, param: ChoosePlacementParam) -> ChosenPlacement:

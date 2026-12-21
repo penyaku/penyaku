@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from penyaku.domain.signing.model.credentials import SecretPassphrase
+from penyaku.domain.signing.model.image_resolution import ImageResolution
 from penyaku.domain.signing.model.signature_request import (
     SignatureKind,
     SignatureRequest,
@@ -30,3 +31,9 @@ class SignedPdf:
     visible: bool
     page: int | None
     page_count: int
+    image_resolution: ImageResolution | None = None
+    """Effective resolution of the embedded signature image; ``None`` without an image."""
+    image_rectangle_pt: tuple[float, float] | None = None
+    """The rectangle the image was stretched over, in points."""
+    image_warnings: tuple[str, ...] = ()
+    """Warning codes for the signature image (low-resolution, resampled, stretched)."""

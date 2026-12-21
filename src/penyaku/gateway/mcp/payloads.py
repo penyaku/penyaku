@@ -129,6 +129,18 @@ def artwork_styles(styles: Any) -> dict:
     }
 
 
+def _image_fields(result: Any) -> dict:
+    """The three resolution keys shared by the sign and preview payloads."""
+    resolution = result.image_resolution
+    if resolution is None:
+        return {}
+    return {
+        "imageSizePx": list(resolution.size_px),
+        "imagePpi": [round(axis, 1) for axis in resolution.ppi],
+        "imageWarnings": list(result.image_warnings),
+    }
+
+
 def signature_preview(result: Any, confirmation: dict) -> dict:
     """The fields of ``penyaku preview --json`` plus the gate's confirmation fragment."""
     placement = result.placement
@@ -147,6 +159,7 @@ def signature_preview(result: Any, confirmation: dict) -> dict:
         "height": placement.height,
         "scale": result.scale.value,
         "grid": result.grid,
+        **_image_fields(result),
         "confirmation": confirmation,
     }
 
@@ -160,6 +173,7 @@ def signed_pdf(result: Any) -> dict:
         "visible": result.visible,
         "page": result.page,
         "pageCount": result.page_count,
+        **_image_fields(result),
     }
 
 

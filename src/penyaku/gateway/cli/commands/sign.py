@@ -11,6 +11,7 @@ from penyaku.domain.signing.application.param.sign_pdf_param import (
     SignPdfParam,
 )
 from penyaku.domain.signing.model.credentials import CertificateCredentials, SecretPassphrase
+from penyaku.domain.signing.model.image_resolution import MaxPpi
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import (
     SignatureMetadata,
@@ -42,6 +43,7 @@ def prepare_sign(args: argparse.Namespace) -> tuple[SignatureRequest, SecretPass
         credentials=_credentials(args),
         image=image,
         placement=placement,
+        max_ppi=MaxPpi(args.max_ppi),
         metadata=SignatureMetadata(
             name=args.name,
             location=args.location,

@@ -34,6 +34,9 @@ from penyaku.infrastructure.impl.core.signing.acl.local_placement_editor import 
 from penyaku.infrastructure.impl.core.signing.acl.passphrase_prompt import (
     TerminalPassphrasePromptClient,
 )
+from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import (
+    PillowSignatureImagePreparerClient,
+)
 from penyaku.infrastructure.impl.core.signing.acl.pdf_inspector import (
     PypdfPdfInspectorClient,
 )
@@ -50,6 +53,7 @@ def build_sign_pdf() -> SignPdf:
         pdf_inspector=PypdfPdfInspectorClient(),
         pdf_signer=PyHankoPdfSigningClient(),
         passphrase_prompt=TerminalPassphrasePromptClient(),
+        image_preparer=PillowSignatureImagePreparerClient(),
     )
 
 
@@ -63,7 +67,7 @@ def build_convert_to_pdf(settings: CoreCliSettings | None = None) -> ConvertToPd
 def build_preview_signature_placement(settings: CoreCliSettings | None = None) -> PreviewSignaturePlacement:
     """Previews through the real thing: the renderer stamps with the signer that ``sign`` uses."""
     settings = settings or settings_from_environment()
-    renderer = PdfiumPdfPageRendererClient(stamper=PyHankoPdfSigningClient())
+    renderer = PdfiumPdfPageRendererClient(stamper=PyHankoPdfSigningClient(), inspector=PypdfPdfInspectorClient())
     return PreviewSignaturePlacement(
         pdf_inspector=PypdfPdfInspectorClient(),
         page_renderer=renderer,

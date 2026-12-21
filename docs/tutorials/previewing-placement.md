@@ -17,9 +17,9 @@ generated 1 signature picture(s) for 'A. Programmer' in style english-calligraph
 ```console
 $ penyaku preview --help
 usage: penyaku preview [-h] [--json] [-o PATH] --image PATH [--scale N]
-                       [--grid] [--ui] --page N [--x PT] [--y PT] [--width PT]
-                       [--height PT] [--host ADDR] [--port N]
-                       [--timeout SECONDS] [--no-open]
+                       [--grid] [--max-ppi N] [--ui] --page N [--x PT]
+                       [--y PT] [--width PT] [--height PT] [--host ADDR]
+                       [--port N] [--timeout SECONDS] [--no-open]
                        INPUT
 
 Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height (INPUT itself is never modified).
@@ -42,6 +42,8 @@ options:
                         dpi)
   --grid                overlay a coordinate grid labelled in points and the
                         rectangle outline
+  --max-ppi N           resampling cap in ppi (LANCZOS); 0 = never (default:
+                        600)
   --ui                  interactive mode: a local web page to move the
                         signature, not a composite picture
 
@@ -75,10 +77,9 @@ coordinates (all commands): pages are 1-based; origin = the top-left of the page
   down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
   stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-how the composite is made (default mode): the image is stamped onto a
-  temporary copy of INPUT exactly as 'penyaku sign --image' stamps it (same rules,
-  CropBox and /Rotate applied, stretched to fill, at --scale px per point) and the PNG
-  is written atomically.
+how the composite is made (default mode): the image is stamped onto a temporary copy of INPUT
+  exactly as 'penyaku sign --image' stamps it (same rules, CropBox and /Rotate applied,
+  stretched to fill, at --scale px per point), written atomically.
 
 --ui serves a self-contained local page (no network request) and blocks until the
   position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
@@ -87,18 +88,17 @@ how the composite is made (default mode): the image is stamped onto a
   per-run URL token and refuses (403) requests without it (--no-open skips the browser).
 
 json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
-  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
+  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid, imageSizePx,
+  imagePpi, imageWarnings (the image's pixels, ppi and warnings; same rules as sign).
 json (--json) keys, --ui: input, page, pageCount, x, y, width, height (the
   --page/--x/--y/--width/--height of sign; without --json stdout is that line).
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 
@@ -122,7 +122,7 @@ preview of the image signature on page 2 of 3, (x=72, y=720, width=150, height=5
 - `--grid` overlays a coordinate grid labelled in points plus the rectangle outline — the fastest way to read off a good `--x/--y`.
 - `--scale` trades file size for detail (2 px/pt = 144 dpi default; 8 is the max).
 - Without `-o` the composite is `<INPUT stem>.preview.png`; the output must not be the input or the image.
-- With `--json` the stdout line becomes one object (keys: `input`, `page`, `pageCount`, `output`, `imageWidth`, `imageHeight`, `pageWidth`, `pageHeight`, `x`, `y`, `width`, `height`, `scale`, `grid`).
+- With `--json` the stdout line becomes one object (keys: `input`, `page`, `pageCount`, `output`, `imageWidth`, `imageHeight`, `pageWidth`, `pageHeight`, `x`, `y`, `width`, `height`, `scale`, `grid`, plus `imageSizePx`, `imagePpi` and `imageWarnings` for the signature image — [ADR 0011](../adr/0011-image-resolution.md)).
 
 Out-of-bounds rectangles are rejected before anything is rendered (exit 2):
 

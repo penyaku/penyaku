@@ -88,8 +88,26 @@ $ uv run penyaku preview contract.pdf --image broken.png --page 1 --x 72 --y 720
 {"ok": false, "command": "preview", "error": {"code": "INVALID_IMAGE", "category": "signing", "message": "signature image cannot be decoded as PNG or JPEG: /tmp/penyaku-tour/broken.png (cannot identify image file '/tmp/penyaku-tour/broken.png')"}}
 ```
 
-**Cause**: only PNG (transparency supported) and JPEG are supported; the file is corrupt or another format (GIF/WebP/SVG).
+**Cause**: only PNG (transparency supported) and JPEG are supported; the file is corrupt, another format (GIF/WebP/SVG), or a decompression bomb (over twice Pillow's pixel safety limit — real, but refused).
 **Next**: convert to PNG/JPEG. Current version does not support SVG or animated images.
+
+### `warning: image is low-resolution / stretched / resampled` (exit 0, ADR 0011)
+
+```console
+$ uv run penyaku sign contract.pdf --image tiny.png --page 1 --x 72 --y 720 --width 150 --height 50
+/tmp/penyaku-tour/contract.signed.pdf
+image signature on page 1 of 3, 3 pages -> /tmp/penyaku-tour/contract.signed.pdf
+warning: image is low-resolution (20x7 px over 150x50 pt = 10x10 ppi; 72 ppi needs at least 150x50 px, 144 ppi 300x100 px)
+warning: image is stretched (20x7 px, aspect 2.86, into a 150x50 pt rectangle, aspect 3.00); keep the image's aspect with --width 150 --height 52.5
+
+$ uv run penyaku sign contract.pdf --image huge.png --page 1 --x 72 --y 720 --width 150 --height 50
+/tmp/penyaku-tour/contract.signed.pdf
+image signature on page 1 of 3, 3 pages -> /tmp/penyaku-tour/contract.signed.pdf
+warning: image was resampled to 1250x417 px (imagePpi in the JSON)
+```
+
+**Cause**: the effective resolution is the embedded pixels against the rectangle (`ppi = pixels / (points / 72)` per axis; pHYs/JFIF metadata is ignored). Below 72 ppi warns low-resolution, above 600 ppi resamples (`resampled`; `--max-ppi 0` keeps every pixel), an aspect difference of 2 percent or more warns stretched. Exit code stays 0: the picture signs anyway.
+**Next**: read the numbers in the warning and the JSON's `imageSizePx`/`imagePpi`/`imageWarnings`; generate bigger artwork, or pass a rectangle closer to the image's aspect. See [ADR 0011](../adr/0011-image-resolution.md).
 
 ## Convert failures
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import struct
 import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from tests.conftest import (
     TEST_PASSPHRASE,
@@ -101,6 +103,7 @@ def test_jpeg_image_signature(run_cli, pdf_fixtures, image_fixtures, tmp_path):
     assert document == {
         "ok": True, "command": "sign", "input": str(pdf_fixtures / "three-pages-a4.pdf"), "output": str(output),
         "signatureKind": "image", "visible": True, "page": 1, "pageCount": 3,
+        "imageSizePx": [200, 100], "imagePpi": [120.0, 120.0], "imageWarnings": [],
     }
     page = render_page(output, 1)
     assert bbox_of(page, RED) == (300, 400, 419, 459)
@@ -525,3 +528,107 @@ def test_failed_signing_leaves_no_partial_output_and_input_untouched(run_cli, pd
     assert result.exit_code == 5
     assert sorted(path.name for path in tmp_path.iterdir()) == ["input.pdf"]
     assert sha256(source) == before
+
+
+# --- effective image resolution (ADR 0011) ---------------------------------------
+
+
+def test_low_resolution_image_warns_but_still_signs(run_cli, pdf_fixtures, tmp_path):
+    image = tmp_path / "tiny.png"
+    Image.new("RGB", (20, 7), (0, 200, 0)).save(image)
+    output = tmp_path / "out.pdf"
+    result = run_cli("sign", pdf_fixtures / "three-pages-a4.pdf", "--image", image,
+                     *placement(1, 100, 100, 200, 100), "-o", output, "--json")
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert document["imageSizePx"] == [20, 7]
+    # 20 px over 200 pt = 7.2 ppi, 7 px over 100 pt = 5.04 ppi
+    assert document["imagePpi"] == [7.2, 5.0]
+    assert set(document["imageWarnings"]) == {"low-resolution", "stretched"}
+    assert "warning: image is low-resolution" in result.stderr
+    assert "72 ppi needs at least 200x100 px" in result.stderr
+    assert "warning: image is stretched" in result.stderr
+    assert output.is_file()
+
+
+def test_oversampled_image_is_resampled_to_the_cap(run_cli, pdf_fixtures, tmp_path):
+    image = tmp_path / "huge.png"
+    Image.new("RGB", (6000, 2000), (0, 200, 0)).save(image)
+    output = tmp_path / "out.pdf"
+    result = run_cli("sign", pdf_fixtures / "three-pages-a4.pdf", "--image", image,
+                     *placement(1, 100, 100, 200, 100), "-o", output, "--json")
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    # one factor scales the larger axis (2160 ppi) to 600: (1667, 556); the other keeps the aspect
+    assert document["imageSizePx"] == [1667, 556]
+    assert document["imagePpi"] == [600.1, 400.3]
+    assert document["imageWarnings"] == ["resampled", "stretched"]
+    assert "warning: image was resampled to 1667x556 px" in result.stderr
+    # the PDF embeds the resampled pixels, not the 6000x2000 ones
+    entries = [line for line in image_list(output).splitlines() if " image " in line]
+    assert any("1667" in line and "556" in line for line in entries), entries
+    assert not any("6000" in line and "2000" in line for line in entries), entries
+
+
+def test_max_ppi_0_keeps_every_pixel(run_cli, pdf_fixtures, tmp_path):
+    image = tmp_path / "huge.png"
+    Image.new("RGB", (6000, 2000), (0, 200, 0)).save(image)
+    output = tmp_path / "out.pdf"
+    result = run_cli("sign", pdf_fixtures / "three-pages-a4.pdf", "--image", image,
+                     *placement(1, 100, 100, 200, 100), "--max-ppi", "0", "-o", output, "--json")
+    assert result.exit_code == 0, result.stderr
+    document = json.loads(result.stdout)
+    assert document["imageSizePx"] == [6000, 2000]
+    assert document["imagePpi"] == [2160.0, 1440.0]
+    # 30:1 image into a 2:1 rectangle: stretched, but never resampled
+    assert document["imageWarnings"] == ["stretched"]
+    assert "resampled" not in result.stderr
+
+
+def test_stretched_warning_boundary(run_cli, pdf_fixtures, tmp_path):
+    # 1.9% aspect difference: no warning; 2.1%: warning.
+    # 101 px = 0.99% off: inside the 2% tolerance; 103 px = 2.97% off: outside
+    for height, expected in ((101, []), (103, ["stretched"])):
+        image = tmp_path / f"dev-{height}.png"
+        Image.new("RGB", (200, height), (0, 200, 0)).save(image)
+        result = run_cli("sign", pdf_fixtures / "three-pages-a4.pdf", "--image", image,
+                         *placement(1, 100, 100, 200, 100), "-o", tmp_path / f"out-{height}.pdf", "--json")
+        assert result.exit_code == 0, result.stderr
+        assert json.loads(result.stdout)["imageWarnings"] == expected
+        assert ("warning: image is stretched" in result.stderr) == bool(expected)
+
+
+def test_resolution_metadata_is_ignored(run_cli, pdf_fixtures, tmp_path):
+    plain, with_phys = tmp_path / "plain.png", tmp_path / "phys.png"
+    Image.new("RGB", (200, 100), (0, 200, 0)).save(plain)
+    picture = Image.open(plain)
+    picture.save(with_phys, pnginfo=_pHYs(300))  # claims 300 dpi
+    outputs = []
+    for source in (plain, with_phys):
+        output = tmp_path / f"{source.stem}.signed.pdf"
+        result = run_cli("sign", pdf_fixtures / "three-pages-a4.pdf", "--image", source,
+                         *placement(1, 100, 100, 200, 100), "-o", output, "--json")
+        assert result.exit_code == 0, result.stderr
+        document = json.loads(result.stdout)
+        assert document["imageSizePx"] == [200, 100]
+        assert document["imagePpi"] == [72.0, 72.0]
+        assert document["imageWarnings"] == []
+        outputs.append(render_page(output, 1).tobytes())
+    # the pixels on the page are identical: the metadata never reached the embedding
+    assert outputs[0] == outputs[1]
+
+
+def _pHYs(dpi: int):
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    metres = round(dpi / 0.0254)
+    info.add("pHYs", struct.pack(">IIB", metres, metres, 1))
+    return info
+
+
+def test_invalid_max_ppi_is_a_usage_error(run_cli, pdf_fixtures, image_fixtures, tmp_path):
+    result = run_cli("--json", "sign", pdf_fixtures / "three-pages-a4.pdf", "--image",
+                     image_fixtures / "signature-red.jpg", *placement(1, 10, 10, 20, 20),
+                     "--max-ppi", "-5", "-o", tmp_path / "o.pdf")
+    assert result.exit_code == 2 and json.loads(result.stdout)["error"]["code"] == "INVALID_SCALE"

@@ -18,6 +18,7 @@ from penyaku.domain.signing.application.param.preview_signature_placement_param 
     PreviewParam,
     SignaturePreview,
 )
+from penyaku.domain.signing.model.image_resolution import MaxPpi
 from penyaku.domain.signing.model.preview_timeout import PreviewTimeout
 from penyaku.domain.signing.model.render_scale import RenderScale
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
@@ -48,6 +49,7 @@ def run_preview(args: argparse.Namespace) -> SignaturePreview | ChosenPlacement:
         output=PreviewParam.default_output(source) if args.output is None else _absolute(args.output),
         image=image,
         placement=placement,
+        max_ppi=MaxPpi(args.max_ppi),
     )
     return build_preview_signature_placement().preview(
         PreviewParam(request=request, scale=scale, grid=args.grid)

@@ -27,6 +27,7 @@ from penyaku.domain.signing.model.signature_request import (
 )
 from tests.fakes.signing import (
     FakePdfInspectorClient,
+    FakeSignatureImagePreparerClient,
     SpyPdfSigningClient,
     StubPassphrasePromptClient,
 )
@@ -42,6 +43,7 @@ def use_case(inspector=None, signer=None, prompt=None) -> SignPdf:
         pdf_inspector=inspector or FakePdfInspectorClient(document=DOCUMENT),
         pdf_signer=signer or SpyPdfSigningClient(),
         passphrase_prompt=prompt or StubPassphrasePromptClient(passphrase="prompted"),
+        image_preparer=FakeSignatureImagePreparerClient(),
     )
 
 

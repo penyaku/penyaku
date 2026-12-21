@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from penyaku.domain.signing.acl.pdf_clients import (
+    SignatureImagePreparerClient,
     PassphrasePromptClient,
     PdfInspectorClient,
     PdfSigningClient,
@@ -23,15 +24,18 @@ class SignPdf:
         pdf_inspector: PdfInspectorClient,
         pdf_signer: PdfSigningClient,
         passphrase_prompt: PassphrasePromptClient,
+        image_preparer: SignatureImagePreparerClient,
     ) -> None:
         self._pdf_inspector = pdf_inspector
         self._pdf_signer = pdf_signer
         self._passphrase_prompt = passphrase_prompt
+        self._image_preparer = image_preparer
 
     def sign(self, param: SignPdfParam) -> SignedPdf:
         request = param.request
         document = self._pdf_inspector.inspect(request.source)
         request.ensure_placeable_on(document)
+        image_fields = self._image_fields(request, document) if request.image else {}
 
         if request.kind is SignatureKind.IMAGE:
             self._pdf_signer.stamp_image(request, document)
@@ -45,7 +49,22 @@ class SignPdf:
             visible=request.is_visible,
             page=None if request.placement is None else request.placement.page,
             page_count=document.page_count,
+            **image_fields,
         )
+
+    def _image_fields(self, request, document) -> dict:
+        """The resolution fields of the embedded image, if one is being placed."""
+        placement = request.placement
+        if placement is None or request.image is None:
+            return {}
+        geometry = document.geometry_for(placement.page)
+        rectangle_pt = (placement.width, placement.height)
+        prepared = self._image_preparer.prepare(request.image, rectangle_pt, request.max_ppi)
+        return {
+            "image_resolution": prepared.resolution,
+            "image_rectangle_pt": rectangle_pt,
+            "image_warnings": prepared.warnings,
+        }
 
     def _sign_with_certificate(self, request, document, passphrase) -> None:
         # A locked key without a passphrase is the one failure the signer can

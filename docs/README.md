@@ -29,6 +29,7 @@ Start here if you are new; everything below is written against the current `feat
   - [ADR 0008 — PDF page rendering](adr/0008-pdf-page-rendering.md)
   - [ADR 0009 — pyhanko xref compat](adr/0009-pyhanko-xref-compat.md)
   - [ADR 0010 — MCP server with a human-approval gate](adr/0010-mcp-server.md)
+  - [ADR 0011 — signature image resolution: effective ppi, resampling cap, warnings](adr/0011-image-resolution.md)
 
 ## Conventions used in the tutorials
 

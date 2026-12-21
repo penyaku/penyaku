@@ -29,12 +29,14 @@ from penyaku.domain.signing.model.page_geometry import PageBox, PageGeometry
 from penyaku.domain.signing.model.pdf_document import PdfDocument
 from penyaku.domain.signing.model.placement_session import PlacementSession
 from penyaku.domain.signing.model.preview_timeout import PreviewTimeout
+from penyaku.domain.signing.model.image_resolution import ImageResolution
 from penyaku.domain.signing.model.render_scale import RenderScale
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureRequest
 from tests.fakes.signing import (
     FakePdfInspectorClient,
     FakePdfPageRendererClient,
+    FakeSignatureImagePreparerClient,
     SpyPdfSigningClient,
     StubPassphrasePromptClient,
     StubPlacementEditorClient,
@@ -65,7 +67,7 @@ def preview_request(**overrides) -> SignatureRequest:
 def test_preview_shows_the_request_that_sign_stamps():
     """The composite is the image stamped exactly where SignPdf would stamp it: same source, image and placement."""
     signer, renderer = SpyPdfSigningClient(), FakePdfPageRendererClient()
-    SignPdf(FakePdfInspectorClient(document=DOCUMENT), signer, StubPassphrasePromptClient()).sign(
+    SignPdf(FakePdfInspectorClient(document=DOCUMENT), signer, StubPassphrasePromptClient(), FakeSignatureImagePreparerClient()).sign(
         SignPdfParam(request=SignatureRequest(source=SOURCE, output=Path("/out.pdf"), image=IMAGE, placement=PLACEMENT))
     )
     request = preview_request()
@@ -85,8 +87,10 @@ def test_preview_shows_the_request_that_sign_stamps():
         page_height=842.0,
         image_width=1190,
         image_height=1684,
+        image_resolution=ImageResolution(size_px=(600, 300), ppi=(432.0, 432.0)),
         scale=SCALE,
         grid=True,
+        image_rectangle_pt=(100.0, 50.0),
     )
     assert PreviewParam.default_output(SOURCE) == PNG
 

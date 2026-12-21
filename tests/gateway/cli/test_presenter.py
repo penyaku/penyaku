@@ -170,6 +170,7 @@ def test_human_preview_output_is_the_png_path_and_the_rectangle_on_stderr(capsys
             source=Path("/in.pdf"), output=Path("/preview.png"), page=2, page_count=3,
             placement=SignaturePlacement(2, 100, 50.5, 200, 100), page_width=595.0, page_height=842.0,
             image_width=1190, image_height=1684, scale=RenderScale(2), grid=True,
+            image_resolution=None,
         ),
         json_mode=False,
     )
@@ -186,6 +187,7 @@ def test_json_preview_output_has_the_documented_schema(capsys):
             source=Path("/in.pdf"), output=Path("/preview.png"), page=2, page_count=3,
             placement=SignaturePlacement(2, 100, 50.5, 200, 100), page_width=595.0, page_height=842.0,
             image_width=1190, image_height=1684, scale=RenderScale(2), grid=False,
+            image_resolution=None,
         ),
         json_mode=True,
     )
@@ -242,6 +244,7 @@ def test_present_preview_dispatches_by_result_type(capsys):
         source=Path("/in.pdf"), output=Path("/preview.png"), page=2, page_count=3,
         placement=SignaturePlacement(2, 100, 50.5, 200, 100), page_width=595.0, page_height=842.0,
         image_width=1190, image_height=1684, scale=RenderScale(2), grid=False,
+        image_resolution=None,
     )
     Presenter().present_preview(preview, json_mode=False)
     assert capsys.readouterr().out == "/preview.png\n"

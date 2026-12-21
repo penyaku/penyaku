@@ -10,6 +10,7 @@ from penyaku.domain.common.errors import OutputConflictsWithInputError
 from penyaku.domain.common.paths import reference_same_file
 from penyaku.domain.signing.errors import InvalidSignatureRequestError
 from penyaku.domain.signing.model.credentials import CertificateCredentials
+from penyaku.domain.signing.model.image_resolution import DEFAULT_MAX_PPI, MaxPpi
 from penyaku.domain.signing.model.pdf_document import PdfDocument
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 
@@ -58,6 +59,7 @@ class SignatureRequest:
     image: Path | None = None
     placement: SignaturePlacement | None = None
     metadata: SignatureMetadata = SignatureMetadata()
+    max_ppi: MaxPpi = MaxPpi(DEFAULT_MAX_PPI)
     profile: SignatureProfile = SignatureProfile.PKCS7_DETACHED
 
     def __post_init__(self) -> None:
