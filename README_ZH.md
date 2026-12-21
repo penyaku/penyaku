@@ -37,9 +37,10 @@ uv build
 
 `convert` 需要本机安装 LibreOffice（`soffice`）；`sign`/`preview`/`generate` 不需要任何外部程序。
 
-五条命令跑完整个流程：
+六条命令跑完整个流程（输出目录须先存在）：
 
 ```sh
+mkdir -p ./sig
 penyaku generate "张伟" --seed 2024 --out-dir ./sig
 penyaku convert contract.docx
 penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
@@ -591,7 +592,7 @@ penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" 
 ```
 
 1. 先看看各风格的效果。
-2. 单张。
+2. 单张（输出目录须先存在：先 `mkdir -p ./sig ./candidates`）。
 3. 3 个候选。
 4. 自定墨色、背景色与宽度。
 5. 用户字体 + 内置回退。

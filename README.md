@@ -37,14 +37,15 @@ The checkout is ready when `uv run penyaku --version` prints a version. The firs
 
 `convert` needs LibreOffice (`soffice`) installed on the machine; `sign`, `preview` and `generate` need no external program.
 
-The whole flow in five commands:
+The whole flow in six commands (the output directory must already exist):
 
 ```sh
-penyaku generate "张伟" --seed 2024 --out-dir ./sig
+mkdir -p ./sig
+penyaku generate "John Smith" --seed 2024 --out-dir ./sig
 penyaku convert contract.docx
-penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
+penyaku preview contract.pdf --image ./sig/John-Smith-chinese-running-*.png \
     --page 1 --x 400 --y 700 --width 150 --height 60 --grid -o preview.png
-penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
+penyaku sign contract.pdf --image ./sig/John-Smith-chinese-running-*.png \
     --page 1 --x 400 --y 700 --width 150 --height 60
 penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 ```
@@ -550,11 +551,11 @@ Output: an RGBA PNG with a transparent background (unless `--background` is give
 `--json` on success:
 
 ```json
-{"ok": true, "command": "generate", "text": "张伟", "style": "chinese-running", "seed": 2024, "count": 2,
- "images": [{"path": "/abs/张伟-chinese-running-1515668215.png", "style": "chinese-running", "seed": 1515668215,
-             "width": 600, "height": 368, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Zhi Mang Xing"]},
-            {"path": "/abs/张伟-chinese-running-1726514324.png", "style": "chinese-running", "seed": 1726514324,
-             "width": 600, "height": 392, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Zhi Mang Xing"]}]}
+{"ok": true, "command": "generate", "text": "John Smith", "style": "english-calligraphy", "seed": 2024, "count": 2,
+ "images": [{"path": "/abs/John-Smith-english-calligraphy-1515668215.png", "style": "english-calligraphy", "seed": 1515668215,
+             "width": 600, "height": 254, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Great Vibes"]},
+            {"path": "/abs/John-Smith-english-calligraphy-1726514324.png", "style": "english-calligraphy", "seed": 1726514324,
+             "width": 600, "height": 252, "missingGlyphs": [], "fallbackFonts": [], "usedFonts": ["Great Vibes"]}]}
 ```
 
 `missingGlyphs` and `fallbackFonts` are explained below, under "Text validation and missing-glyph fallback".
@@ -581,17 +582,17 @@ casual-scrawl      随性潦草  [casual; cjk+latin]  fonts: Long Cang, Caveat
 
 ```sh
 penyaku generate --list-styles
-penyaku generate "张伟" --style chinese-running --seed 2024 --out-dir ./sig
-penyaku generate "Zhang San" --count 3 --seed 7 --out-dir ./candidates
+penyaku generate "John Smith" --style chinese-running --seed 2024 --out-dir ./sig
+penyaku generate "John Smith" --count 3 --seed 7 --out-dir ./candidates
 penyaku generate "王小明" --style business-clean --ink "#1a2b3c" --background "#ffffff" --width 900
 penyaku generate "José García" --font /path/to/MyHandwriting.ttf --seed 3
 penyaku convert contract.docx -o contract.pdf
-penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" \
+penyaku sign contract.pdf --image "./sig/John-Smith-chinese-running-1515668215.png" \
     --page 1 --x 400 --y 700 --width 150 --height 60 -o contract-signed.pdf
 ```
 
 1. See what the styles look like.
-2. One picture.
+2. One picture (the output directory must already exist: `mkdir -p ./sig ./candidates` first).
 3. Three candidates.
 4. Ink colour, background colour and width of your own.
 5. A user font, with the bundled fonts as fallback.
@@ -766,10 +767,10 @@ The page server offers exactly four things — the page, the page picture, the s
 #### From preview to signed PDF
 
 ```sh
-penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
+penyaku preview contract.pdf --image ./sig/John-Smith-chinese-running-*.png \
     --page 3 --x 120.5 --y 240 --width 150 --height 60 --grid
-penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png --page 3 --ui
-penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
+penyaku preview contract.pdf --image ./sig/John-Smith-chinese-running-*.png --page 3 --ui
+penyaku sign contract.pdf --image ./sig/John-Smith-chinese-running-*.png \
     --page 3 --x 120.5 --y 240 --width 150 --height 60
 ```
 
