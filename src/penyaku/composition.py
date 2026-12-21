@@ -8,6 +8,8 @@ page for the interactive preview).
 
 from __future__ import annotations
 
+from typing import Any
+
 from penyaku.config.settings import CoreCliSettings, settings_from_environment
 from penyaku.domain.artwork.application.generate_signature_artwork import (
     GenerateSignatureArtwork,
@@ -76,3 +78,14 @@ def build_generate_signature_artwork() -> GenerateSignatureArtwork:
         generator=FontPerturbationArtworkGenerator(),
         store=PngArtworkStoreClient(),
     )
+
+
+def build_mcp_server(handlers: Any) -> Any:
+    """The MCP protocol server for the gateway handlers.
+
+    The ``mcp`` SDK import stays lazy: only ``penyaku mcp`` pays for it, the other
+    commands start just as fast as before.
+    """
+    from penyaku.infrastructure.impl.mcp.adapter import build_mcp_server as build_protocol_server
+
+    return build_protocol_server(handlers)

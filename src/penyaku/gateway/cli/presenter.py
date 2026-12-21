@@ -224,8 +224,9 @@ class Presenter:
             )
         prefix = PROGRAM if command is None else f"{PROGRAM} {command}"
         self._stderr.write(f"{prefix}: error: {message}\n")
-        if failure.category == USAGE and command is not None:
-            self._stderr.write(f'(run "{PROGRAM} {command} --help" for usage)\n')
+        if failure.category == USAGE:
+            target = f"{PROGRAM} {command} --help" if command else f"{PROGRAM} --help"
+            self._stderr.write(f'(run "{target}" for usage)\n')
 
     def _success(self, command: str, json_mode: bool, payload: dict, status: str) -> None:
         if json_mode:

@@ -24,6 +24,20 @@ def test_unexpected_failure_is_reported_as_internal_error_without_traceback(monk
     assert "Traceback" not in captured.err
 
 
+def test_usage_error_with_no_known_command_points_at_the_top_level_help(capsys):
+    for argv in ([], ["nosuchcmd"], ["--json", "nosuchcmd"]):
+        assert main(argv) == 2
+        err = capsys.readouterr().err.rstrip("\n").splitlines()
+        assert err[-1] == '(run "penyaku --help" for usage)'
+
+
+def test_usage_error_with_a_known_command_points_at_that_command_help(capsys):
+    assert main(["sign", "--bogus"]) == 2
+    err = capsys.readouterr().err.rstrip("\n").splitlines()
+    assert err[-1] == '(run "penyaku sign --help" for usage)'
+    assert main(["nosuchcmd"]) == 2  # keep argparse's choice error behaviour pinned
+
+
 def test_keyboard_interrupt_exit_status(monkeypatch):
     def interrupt(args):
         raise KeyboardInterrupt

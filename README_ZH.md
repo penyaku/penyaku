@@ -4,11 +4,43 @@
 
 > 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
 
-e-signature 的命令行核心，共四项功能：**签署 PDF**（图片签 / 证书签）、**预览签名落点**（给 Agent 看的合成图，或让人拖动签名的本地页面）、**Office 转 PDF**、**生成艺术签名图**。四条命令都遵循同一套约定：结果走 stdout、人类可读状态与错误走 stderr、`--json` 输出单个 JSON 对象、退出码稳定。GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) <!-- PyPI badge：等 v0.3.0 发到 PyPI 后再加 -->
 
-典型流程：
+文档与落地页：https://www.penyaku.com/
+
+**Penyaku 是 local-first 的电子签名 CLI，也是面向 AI Agent 的 MCP server。** 用图片或证书签署 PDF（含 PAdES 子过滤选项），签署前精确预览签名落点，Office 转 PDF，生成艺术签名图。全部离线运行在自己机器上，GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
+
+## 为什么选 Penyaku
+
+- **本地优先，离线运行。** 文档与签名图不出本机：无账号、无常驻服务、无网络请求。`preview --ui` 的页面只由 `127.0.0.1` 提供、不从外部加载任何东西；唯一的外部程序 LibreOffice 也只在本机为 `convert` 运行。
+- **人签在环。** AI Agent 无法自行完成一次可见签署：`preview` 先渲染给定落点的合成图，人在图上批准之前 MCP server 拒绝可见落点，`sign` 随后必须带上为这次预览铸造的一次性确认 token（人签门禁）。
+- **确定性。** `--json` 每次运行只输出一个稳定的 JSON 对象（成功与失败皆然），退出码与错误码稳定，`generate` 对同一 `--seed` 逐字节复现同样的 PNG。
+
+## 快速开始
+
+**尚未发布到 PyPI**，没有可 `pip install` 的包：请在本仓库的源码检出中运行（Python 3.12，`uv` 管理）。
 
 ```sh
+uv sync --locked
+uv run penyaku --version
+uv run penyaku generate --list-styles
+make verify
+uv build
+```
+
+`uv run penyaku --version` 打印出版本号，检出就绪。第一张签名图只要一条命令：`uv run penyaku generate "Alice" --seed 7` 会在当前目录写出一张透明 PNG，风格按文本语种自动选择。
+
+- `uv sync --locked`：按 `uv.lock` 精确安装（含 dev 依赖）。
+- `uv run penyaku …`：在这个虚拟环境里运行 CLI（激活环境后直接用 `penyaku` 命令，效果相同）。
+- `make verify`：`uv sync --locked` + `pytest` + `uv build`，一条命令验证全部。需要 LibreOffice、poppler 或 OpenSSL 的 e2e 用例在缺少对应工具时 skip。
+- `uv build`（也是 `make verify` 的最后一步）：wheel + sdist 到 `dist/`。
+
+`convert` 需要本机安装 LibreOffice（`soffice`）；`sign`/`preview`/`generate` 不需要任何外部程序。
+
+六条命令跑完整个流程（输出目录须先存在）：
+
+```sh
+mkdir -p ./sig
 penyaku generate "张伟" --seed 2024 --out-dir ./sig
 penyaku convert contract.docx
 penyaku preview contract.pdf --image ./sig/张伟-chinese-running-*.png \
@@ -24,30 +56,134 @@ penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 4. 把签名图贴到 PDF 的指定位置。
 5. （可选）加数字签名。
 
-- Python 3.12，`uv` 管理。PyHanko 签署，pypdf 读取，PDFium（pypdfium2）为 `preview` 栅格化页面，Pillow + 随包 OFL 字体渲染签名图，LibreOffice 转换。
-- 纯本地离线运行，无网络请求（`preview --ui` 的页面只由 `127.0.0.1` 提供，不从外部加载任何东西）；`generate` 对同一 seed 字节级可复现。
-- 许可：MIT（本项目）。依赖与字体许可见 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md)。
+## 面向 AI Agent 的 MCP server
 
-## 安装与验证
+对 Agent 宿主，Penyaku 同时是一个 MCP server：`penyaku mcp` 通过 stdio 说 Model Context Protocol（官方 `mcp` Python SDK，MIT），四个动词——sign、convert、generate、preview——成为同名 tools，Agent 不需要任何桌面环境就能签 PDF、转文档、生成签名图（设计记录见 [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)）。
 
-**尚未发布到 PyPI**，没有可 `pip install` 的包：请在本仓库的源码检出中运行。
+```console
+$ penyaku mcp --help
+usage: penyaku mcp [-h]
 
-```sh
-uv sync --locked
-uv run penyaku --version
-uv run penyaku generate --list-styles
-make verify
-uv build
+Serve the Model Context Protocol on stdio until the client closes the connection. The tools mirror the CLI verbs and return structured JSON; signing a visible placement requires a one-time confirmation token that 'preview' mints (the human-approval gate). Point your MCP host (Claude Desktop, Claude Code, ...) at 'penyaku mcp'.
+
+options:
+  -h, --help  show this help message and exit
+
+tools (the names mirror the CLI verbs): sign, convert, generate, preview
+  every tool argument mirrors a penyaku CLI option; results and failures are single
+  JSON documents on the tool result (stable fields, error code + message + hint).
+  human-approval gate: a visible signature needs a one-time confirmation token that
+  'preview' mints for the previewed placement (per signer; expires); 'sign' refuses
+  a visible placement without it.
+  configuration (Claude Desktop / Claude Code): run the command 'penyaku mcp',
+  transport stdio. See README.md.
+
+coordinate system (the same for every tool in this product):
+  page numbers are 1-based: --page 1 is the first page.
+  the origin is the top-left corner of the page as it is displayed: the CropBox
+  is applied first, then the page /Rotate.
+  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
+  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
+  right and down and must be > 0.
+  the rectangle must lie entirely inside the visible page (touching the edge is fine).
+  the image is stretched to fill the rectangle; the aspect ratio is not kept
+  (the caller computes it).
+  on rotated or cropped pages the image is still drawn upright at the requested
+  visual position.
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals the input or the signature image, invalid scale or timeout)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
+  1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
-- `uv sync --locked`：按 `uv.lock` 精确安装（含 dev 依赖）。
-- `uv run penyaku …`：在这个虚拟环境里运行 CLI（激活环境后直接用 `penyaku` 命令，效果相同）。
-- `make verify`：`uv sync --locked` + `pytest` + `uv build`，一条命令验证全部。需要 LibreOffice、poppler 或 OpenSSL 的 e2e 用例在缺少对应工具时 skip。
-- `uv build`（也是 `make verify` 的最后一步）：wheel + sdist 到 `dist/`。
+每个 tool 参数与 CLI 选项一一对应（`input`、`output`、`page`、`x`、`y`、`width`、`height`、`image`、`pkcs12`、`password_file`、`password_env`……），每个结果是 `--json` 输出的同一份 JSON 文档——只是用 `tool` 代替 `command`——失败时携带 `code`、`category`、`message` 和一个告诉 Agent 下一步怎么做的 `hint`。坐标系契约与全产品一致。除门禁的内存 token（见下）之外，server 不保存任何状态，也不发出任何网络请求。
 
-`convert` 需要本机安装 LibreOffice（`soffice`）；`sign`/`preview`/`generate` 不需要任何外部程序。
+`preview` 的结果（合成图同时作为 image content block 返回，人可以在宿主界面里直接看到）：
+
+```json
+{
+  "ok": true,
+  "tool": "preview",
+  "input": "/contracts/contract.pdf",
+  "page": 1,
+  "pageCount": 3,
+  "output": "/contracts/contract.preview.png",
+  "imageWidth": 1190,
+  "imageHeight": 1684,
+  "pageWidth": 595.0,
+  "pageHeight": 842.0,
+  "x": 200.0,
+  "y": 300.0,
+  "width": 150.0,
+  "height": 50.0,
+  "scale": 2.0,
+  "grid": false,
+  "confirmation": {
+    "confirmToken": "u3Kx8sQ2pLmV_y7NwRtZ0aBcD9eF1gHi4jKl6mNo8pQr",
+    "expiresInSeconds": 900,
+    "binding": {
+      "signer": "",
+      "sourceSha256": "abd28c8914581ffede25da871e8ed085b057882393d3886cc67bc540108b9a8c",
+      "imageSha256": "28be3537e9575cb773b49152d1b0aecff3fb552c9f8c834a54f5ab37d6a6a5e1",
+      "page": 1,
+      "x": 200.0,
+      "y": 300.0,
+      "width": 150.0,
+      "height": 50.0
+    }
+  }
+}
+```
+
+### 人签门禁
+
+通过 MCP 签署默认分两步：凡是可见落点，没有任何一次调用能直接签成。
+
+1. `preview` 渲染合成图，并铸造一次性 `confirmToken`，绑定签署人（`name`，缺省为空）、预览时文档与签名图的 SHA-256（绑定内容而非路径：移动文件没问题，改动内容不行），以及落点。token 900 秒后过期；环境变量 `PENYAKU_MCP_TOKEN_TTL_SECONDS`（> 0 的秒数）可覆盖 TTL，同时最多挂起 128 个 token（最旧的先淘汰）。
+2. 人查看合成图并确认（或不确认）。
+3. `sign` 用完全相同的参数加上 `confirm_token` 重复调用。server 在签署时对实际文件重新计算哈希并比对全部绑定：任何差异——文档内容、图片内容、落点、签署人——都以 `CONFIRMATION_MISMATCH` 失败，且 token 对真正被确认过的绑定仍然有效。未知、过期或已使用的 token 以 `CONFIRMATION_TOKEN_INVALID` 失败；缺 token 以 `CONFIRMATION_REQUIRED` 失败。第一次通过校验的签署调用会消耗 token，即使随后的签署本身失败。token 只存在于 server 进程内存中：server 重启即清空，也不写入任何地方。
+
+token 按签署人区分：`sign` 必须重复铸造 token 时用的 `name`，两个并行任务无法花掉彼此的确认。错误 JSON（门禁有自己的 `confirmation` 类别）：
+
+```json
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+```
+
+不可见证书签名（`invisible`，不画任何东西）在本版本**不在门禁范围内**：没有给人看的落点，而只基于元数据的确认可以被 Agent 自己完成。这是 v1 的明确范围决定；设计记录与备选方案见 [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)。
+
+### 接入 Claude Desktop / Claude Code
+
+Penyaku 尚未发布到 PyPI，配置指向本仓库的一份检出（绝对路径）：
+
+```json
+{
+  "mcpServers": {
+    "penyaku": {
+      "command": "uv",
+      "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]
+    }
+  }
+}
+```
+
+Claude Code 使用同样的结构；最快的方式是：
+
+```console
+$ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp
+```
+
+证书私钥的口令永远不经过模型：用 `password_file` 传文件，或用 `password_env` 传环境变量——该变量必须设置在 `penyaku mcp` 进程的环境中。
 
 ## 命令
+
+其余命令面，每个命令一节：顶层 `penyaku`（全局选项与退出码）、`sign`、`convert`、`generate`、`preview`；`penyaku mcp` 见上文。
 
 每个小节先给出该命令的完整 `--help` 输出（在 80 列终端宽度下捕获；argparse 按终端宽度给帮助文本折行），再补充帮助文本没有说明的内容。
 
@@ -55,7 +191,7 @@ uv build
 
 ```console
 $ penyaku --version
-penyaku 0.2.0
+penyaku 0.3.0
 ```
 
 ```console
@@ -72,12 +208,27 @@ positional arguments:
               name
     preview   preview where a signature image lands: a composite picture, or a
               local page to move it
+    mcp       run the MCP server (stdio): the four tools sign, convert,
+              generate, preview
 
 options:
   -h, --help  show this help message and exit
-  --json      print the result (or the failure) as a single JSON object on
-              stdout
+  --json      print the result (or the failure) as one JSON object on stdout;
+              envelope: {"ok": true|false, "command": ..., on failure "error":
+              {"code", "category", "message"}}
   --version   show program's version number and exit
+
+quick start (copy and run: artwork -> PDF -> placement check -> signed copy):
+  penyaku generate "Alice" --seed 7
+  penyaku convert report.docx
+  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50
+  no desktop (agent workflow): penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
+
+json (--json): success {"ok": true, "command": ..., ...}; failure {"ok": false, "command": ...,
+  "error": {"code", "category", "message"}}. Exit code 0 exactly when "ok" is true.
+
+run "penyaku <command> --help" for a command's options, JSON keys and examples.
 
 exit codes:
   0  success
@@ -105,15 +256,23 @@ usage: penyaku sign [-h] [--json] [-o PATH] [--page N] [--x PT] [--y PT]
                     [--contact-info INFO] [--pades]
                     INPUT
 
-Write a signed copy of INPUT (INPUT itself is never modified).
+Write a signed copy of INPUT (INPUT itself is never modified). Three ways to sign, at
+least one of them (--image may be combined with credentials):
+  1. --image PATH with the five placement options (--page --x --y --width --height, all
+     five or none): the picture is drawn on the page.
+  2. --invisible: certificate signature with nothing drawn (excludes --image and the
+     placement options).
+  3. --pkcs12 PATH, or --cert PATH together with --key PATH: certificate signature.
 
 positional arguments:
   INPUT                 PDF document to sign
 
 options:
   -h, --help            show this help message and exit
-  --json                print the result (or the failure) as a single JSON
-                        object on stdout
+  --json                print the result (or the failure) as one JSON object
+                        on stdout; envelope: {"ok": true|false, "command":
+                        ..., on failure "error": {"code", "category",
+                        "message"}}
   -o PATH, --output PATH
                         output PDF (default: <INPUT stem>.signed.pdf next to
                         INPUT); must not be INPUT
@@ -151,30 +310,17 @@ passphrase:
   --password-env VAR    read the passphrase from environment variable VAR
                         (unset or empty: PASSPHRASE_MISSING)
 
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-passphrase sources (the passphrase never appears on the command line):
-  --password-file PATH  read it from a file ("-" reads stdin); one trailing newline is removed
-  --password-env VAR    read it from the environment variable VAR (unset or empty fails with
-                        PASSPHRASE_MISSING)
-  neither                prompt on the terminal if the key needs a passphrase and stdin is a
-                        TTY; otherwise fail with PASSPHRASE_MISSING
+json (--json) keys: input, output (absolute paths), signatureKind (image or certificate),
+  visible (whether anything is drawn), page, pageCount.
 
-output:
-  the signed copy is written atomically as an incremental update; INPUT is never
-  modified and the original bytes are the prefix of the output. Encrypted PDFs are
-  rejected (ENCRYPTED_PDF_UNSUPPORTED).
+output: the signed copy is written atomically as an incremental update; INPUT is never
+  modified and the original bytes are its prefix. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
 
 exit codes:
   0  success
@@ -186,6 +332,12 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku sign contract.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50
+  penyaku sign contract.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --pkcs12 me.p12 --password-file pass.txt
+  penyaku sign contract.pdf --invisible --pkcs12 me.p12 --password-file pass.txt
+  penyaku sign contract.pdf --cert me.crt --key me.key --password-env PENYAKU_PASSPHRASE
 ```
 
 三种签署方式：
@@ -244,8 +396,10 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --json                print the result (or the failure) as a single JSON
-                        object on stdout
+  --json                print the result (or the failure) as one JSON object
+                        on stdout; envelope: {"ok": true|false, "command":
+                        ..., on failure "error": {"code", "category",
+                        "message"}}
   -o PATH, --output PATH
                         output PDF (default: <INPUT stem>.pdf next to INPUT)
   --soffice PATH        LibreOffice executable (default: $PENYAKU_SOFFICE,
@@ -253,6 +407,14 @@ options:
                         installation locations)
   --timeout SECONDS     seconds to tolerate LibreOffice before killing it (>
                         0; default: 120.0)
+
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
+
+json (--json) keys: input, output (absolute paths), pages (page count of the PDF).
 
 exit codes:
   0  success
@@ -264,6 +426,11 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku convert report.docx
+  penyaku convert report.docx -o report-copy.pdf
+  penyaku convert report.docx --timeout 300 --json
 ```
 
 - 支持扩展名（大小写不敏感）：`.docx .xlsx .pptx .doc .xls .ppt`；输出默认 `<INPUT stem>.pdf`，不得等于输入，原子写入。
@@ -295,8 +462,9 @@ positional arguments:
 
 options:
   -h, --help          show this help message and exit
-  --json              print the result (or the failure) as a single JSON
-                      object on stdout
+  --json              print the result (or the failure) as one JSON object on
+                      stdout; envelope: {"ok": true|false, "command": ..., on
+                      failure "error": {"code", "category", "message"}}
   --list-styles       list the built-in styles (id, name, category, scripts,
                       fonts) and exit
   --style STYLE       style id or auto (default: chosen by the text's script)
@@ -324,7 +492,10 @@ styles (see --list-styles): chinese-running, chinese-freehand, english-calligrap
 output:
   PNG files with an alpha channel (transparent background unless --background is given),
   named <text-slug>-<style>-<seed>.png in --out-dir; written atomically. With --count N
-  one file per candidate, each drawn with its own seed derived from the base seed.
+  one file per candidate, each drawn with its own seed derived from the base seed. The
+  seed in a file name is that derived per-candidate seed, not the --seed value
+  (--seed 7 gives names like Alice-english-calligraphy-358550648.png); take the file
+  name from --json's images[].path (or stderr) instead of assembling it.
 
 determinism:
   the same text, style, seed, size, colours and fonts always give byte-identical PNG
@@ -340,6 +511,10 @@ fonts and missing characters:
 limits: text 1..40 characters, --count 1..20, --seed 0..2147483647,
   --width/--height 64..4096 px (default width 600), --padding 0..1024 px.
 
+json (--json) keys: text, style, seed, count, images[] (path, style, seed, width, height,
+  missingGlyphs, fallbackFonts, usedFonts); with --list-styles: styles[] (id, name,
+  description, category, scripts, fonts).
+
 exit codes:
   0  success
   2  usage error (bad option combination, unsupported format, page or placement out of range,
@@ -350,6 +525,11 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku generate "Alice" --seed 7
+  penyaku generate "Alice" --style chinese-running --count 3
+  penyaku generate --list-styles --json
 ```
 
 | 选项 | 说明 |
@@ -412,7 +592,7 @@ penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" 
 ```
 
 1. 先看看各风格的效果。
-2. 单张。
+2. 单张（输出目录须先存在：先 `mkdir -p ./sig ./candidates`）。
 3. 3 个候选。
 4. 自定墨色、背景色与宽度。
 5. 用户字体 + 内置回退。
@@ -455,88 +635,71 @@ usage: penyaku preview [-h] [--json] [-o PATH] --image PATH [--scale N]
 Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height (INPUT itself is never modified).
 
 positional arguments:
-  INPUT                 PDF document to preview (INPUT itself is never
-                        modified)
+  INPUT                 PDF document to preview (never modified)
 
 options:
   -h, --help            show this help message and exit
-  --json                print the result (or the failure) as a single JSON
-                        object on stdout
+  --json                print the result (or the failure) as one JSON object
+                        on stdout; envelope: {"ok": true|false, "command":
+                        ..., on failure "error": {"code", "category",
+                        "message"}}
   -o PATH, --output PATH
                         output PNG of the composite (default: <INPUT
-                        stem>.preview.png next to INPUT); must not be INPUT or
-                        --image; not with --ui
-  --image PATH          PNG (transparency supported) or JPEG drawn in the
-                        rectangle, stretched to fill it
-  --scale N             pixels per point, > 0 and at most 8 (default: 2.0 =
-                        144 dpi, an A4 page becomes 1190 x 1684 px)
-  --grid                overlay a light coordinate grid labelled in points and
-                        the outline of the rectangle
+                        stem>.preview.png); not with --ui
+  --image PATH          PNG (transparency supported) or JPEG, stretched to
+                        fill the rectangle
+  --scale N             pixels per point, > 0, at most 8 (default: 2.0 = 144
+                        dpi)
+  --grid                overlay a coordinate grid labelled in points and the
+                        rectangle outline
   --ui                  interactive mode: a local web page to move the
-                        signature, instead of writing the composite
+                        signature, not a composite picture
 
 placement:
   signature rectangle: required without --ui, the starting rectangle with it
 
   --page N              1-based page number to show
-  --x PT                left edge, points from the visible page's left
-                        (default with --ui: centred)
-  --y PT                top edge, points from the visible page's top (default
-                        with --ui: centred)
-  --width PT            rectangle width in points (> 0; default with --ui:
-                        150, shrunk to fit the page)
-  --height PT           rectangle height in points (> 0; default with --ui:
-                        --width times the image's height/width)
+  --x PT                left edge, points from the page's left (default --ui:
+                        centred)
+  --y PT                top edge, points from the page's top (default --ui:
+                        centred)
+  --width PT            rectangle width in points (> 0; default --ui: 150,
+                        shrunk to fit)
+  --height PT           rectangle height in points (> 0; default --ui: --width
+                        times the image's aspect)
 
 ui:
   interactive mode (--ui)
 
-  --host ADDR           address to serve the page on (default: 127.0.0.1; any
-                        other address requires a token in the URL)
+  --host ADDR           address to serve the page on (default: 127.0.0.1;
+                        other addresses need a URL token)
   --port N              TCP port to serve the page on (default: a free port
-                        chosen by the operating system)
+                        chosen by the OS)
   --timeout SECONDS     seconds to wait for the position to be confirmed or
-                        cancelled (> 0; default: no limit)
+                        cancelled (> 0; default: none)
   --no-open             do not open the page in a browser; just print the URL
 
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-how the composite is made (the default mode):
-  the signature image is stamped onto a temporary copy of INPUT exactly as
-  'penyaku sign --image' stamps it (same placement rules, CropBox and /Rotate
-  applied, stretched to fill the rectangle) and that page is rendered as a
-  viewer displays it, --scale pixels per point: the picture shows what sign
-  will produce. INPUT is never modified; the PNG is written atomically.
+how the composite is made (default mode): the image is stamped onto a
+  temporary copy of INPUT exactly as 'penyaku sign --image' stamps it (same rules,
+  CropBox and /Rotate applied, stretched to fill, at --scale px per point) and the PNG
+  is written atomically.
 
-interactive mode (--ui):
-  serves one self-contained page on a local web server (standard library
-  only, no network request) and blocks until the position is confirmed or
-  cancelled. The URL is printed on stderr, one line, even with --json. The
-  page shows the rendered page with the signature as a draggable element:
-  drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift 10
-  pt), resize it by its bottom-right corner (aspect ratio kept); x, y, width
-  and height in points are shown live.
-  confirm: the rectangle is checked with the rule of sign (entirely on the
-           visible page) and printed on stdout, as arguments for
-           'penyaku sign --image' or as JSON with --json.
-  cancel:  nothing is placed; exit code 130 (Ctrl-C does the same).
-  --timeout ends the wait with PREVIEW_TIMEOUT; otherwise the CLI waits as
-  long as it takes. A browser is opened when a desktop is available
-  (--no-open skips it; not finding one is not an error, the URL is printed).
-  security: bound to 127.0.0.1 by default. With any other --host the URL
-  carries a random token generated for this run and requests without it are
-  refused (403).
+--ui serves a self-contained local page (no network request) and blocks until the
+  position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
+  even with --json. The signature is draggable and resizable (aspect kept); confirm
+  applies the rule of sign. default bind 127.0.0.1; any other --host serves with a
+  per-run URL token and refuses (403) requests without it (--no-open skips the browser).
+
+json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
+  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
+json (--json) keys, --ui: input, page, pageCount, x, y, width, height (the
+  --page/--x/--y/--width/--height of sign; without --json stdout is that line).
 
 exit codes:
   0  success
@@ -548,6 +711,11 @@ exit codes:
      passphrase problem, page rendering, preview server or timeout)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
+
+examples:
+  penyaku preview report.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+  no desktop (agent workflow; the JSON's page, x, y, width, height feed back to sign):
+  penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
 ```
 
 两种模式，同一套坐标系。`preview` 永不修改 INPUT，也从不签名。
@@ -613,13 +781,10 @@ penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
 ## 输出、JSON 与退出码
 
 ### stdout 与 stderr
-## 输出、JSON 与退出码
-
-### stdout 与 stderr
 
 - **stdout** 只有结果。`--json` 模式：恰好一个 JSON 对象，成功与失败皆然。非 `--json`：失败时为空；成功时是输出文件的绝对路径，`sign`、`convert` 和 `preview` 的合成图各一行，`generate` 每张图一行，`preview --ui` 则是一行 `sign` 参数，便于 `out=$(penyaku sign …)`。
 - **stderr**：人类可读状态/警告/错误（含交互提示）。成功的 `--json` 运行下 stderr 为空，只有 `generate` 的回退字体警告和 `preview --ui` 的 URL 行例外（页面服务开始监听就打印，便于 Agent 转给人）。
-- 非 `--json` 失败时 stderr 输出 `penyaku <command>: error: <message>`，用法错误再跟一行 `(run "penyaku <command> --help" for usage)`；命令尚未确定时的失败输出 `penyaku: error: <message>`。内部错误绝不输出 traceback。
+- 非 `--json` 失败时 stderr 输出 `penyaku <command>: error: <message>`，用法错误再跟一行 `(run "penyaku <command> --help" for usage)`；命令尚未确定时（无参数或未知命令）输出 `penyaku: error: <message>` 再跟一行 `(run "penyaku --help" for usage)`。内部错误绝不输出 traceback。
 
 ### JSON
 
@@ -671,6 +836,11 @@ JSON 失败对象的 `category` 即第三列：`usage` / `input` / `conversion` 
 - **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」。
 - 转换保真度取决于本机 LibreOffice 与字体；旧版 `.doc`/`.xls`/`.ppt` 尤其如此。
 
+## 文档
+
+- **教程**（英文，命令可直接复制运行）：[docs 索引](https://github.com/penyaku/penyaku/blob/main/docs/README.md) 列出全部教程——[Getting started](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/getting-started.md)、[Signing PDFs](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/signing.md)、[Converting documents](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/converting.md)、[Generating artwork](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/generating-artwork.md)、[Previewing a placement](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/previewing-placement.md)、[Running the MCP server](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/mcp-server.md)、[Scripting and CI](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/scripting-and-ci.md)、[Troubleshooting and FAQ](https://github.com/penyaku/penyaku/blob/main/docs/tutorials/troubleshooting.md)。
+- 设计：[docs/architecture.md](https://github.com/penyaku/penyaku/blob/main/docs/architecture.md) 与[决策记录](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)（索引：[docs/README.md](https://github.com/penyaku/penyaku/blob/main/docs/README.md)）。
+
 ## 开发与测试
 
 ```sh
@@ -703,3 +873,20 @@ make build
 传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为宽松许可（MIT、Apache-2.0、BSD-3-Clause、PSF-2.0、MIT-0）；pypdfium2 没有自己的依赖，其 glibc Linux、macOS、Windows 的 wheel 只内置 PDFium 一个二进制，musl Linux 的 wheel 另外随附 GCC 运行时库（GPL-3.0 附带 GCC Runtime Library Exception，即 GCC 编译程序的通用条款），见 [ADR 0008](https://github.com/penyaku/penyaku/blob/main/docs/adr/0008-pdf-page-rendering.md)；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
 
 **LibreOffice 是外部进程，不是依赖。** `convert` 通过子进程调用用户机器上已安装的 LibreOffice 可执行文件：既不随 Penyaku 分发，也不链接进 Penyaku，因此 LibreOffice 自身的 MPL-2.0 许可不对本项目产生义务。owner 已确认对以子进程调用 LibreOffice 无异议（2026-12-20）。
+
+## 常见问题
+
+**Penyaku 需要账号、常驻服务或联网吗？**
+不需要。纯本地离线运行，无网络请求，也没有常驻服务——每条命令就是一个进程。只有 `convert` 需要外部程序（LibreOffice，`soffice`）；`preview --ui` 的页面只由 `127.0.0.1` 提供，不从外部加载任何东西。
+
+**AI Agent 能绕过人直接签署吗？**
+可见落点不能：走 MCP 时必须先由 `preview` 把合成图给人看，`sign` 需要为这次预览铸造的一次性确认 token。不可见证书签名（`--invisible`）在本版本不在门禁范围内——这是 v1 的明确范围决定（见 [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)）。
+
+**Penyaku 上 PyPI 了吗？**
+还没有：请从源码检出运行（`uv sync --locked`，然后 `uv run penyaku …`），见上文「快速开始」。
+
+**支持哪些格式？**
+`sign` 与 `preview` 处理 PDF；`convert` 把 `.docx .xlsx .pptx .doc .xls .ppt` 转成 PDF；签名图为 PNG（支持透明）或 JPEG；`generate` 绘制 1–40 个字符的文本。
+
+**生成的签名是 AI 笔迹合成吗？**
+不是。它是内置 SIL-OFL 字体加 seed 扰动的手写风格渲染——同一文本、风格与 `--seed` 永远得到逐字节相同的 PNG。

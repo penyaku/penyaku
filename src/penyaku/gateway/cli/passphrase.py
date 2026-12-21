@@ -10,7 +10,6 @@ from pathlib import Path
 from penyaku.domain.common.io_errors import (
     translated_read_errors,
 )
-from penyaku.domain.signing.errors import PassphraseRequiredError
 from penyaku.domain.signing.model.credentials import SecretPassphrase
 from penyaku.gateway.cli.parser import CliUsageError
 
@@ -26,7 +25,9 @@ def resolve_passphrase(
 
     Both options are mutually exclusive. When neither is given the use case may
     still prompt on the terminal. An environment variable that is unset or empty
-    is a missing passphrase (a signing failure), not a missing input file.
+    contributes nothing (the caller proceeds as if no passphrase had been given):
+    an unencrypted key signs without one, an encrypted key fails later with
+    ``PASSPHRASE_MISSING``.
     """
     source = os.environ if environ is None else environ
     if password_file is not None and password_env is not None:
@@ -35,12 +36,7 @@ def resolve_passphrase(
         return SecretPassphrase(_read_password_file(password_file))
     if password_env is not None:
         value = source.get(password_env)
-        if not value:
-            raise PassphraseRequiredError(
-                f"environment variable {password_env} is not set or empty (--password-env); "
-                "set it or use --password-file"
-            )
-        return SecretPassphrase(value)
+        return None if not value else SecretPassphrase(value)
     return None
 
 

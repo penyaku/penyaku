@@ -1,6 +1,6 @@
 {
   "name": "penyaku",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Launcher for Penyaku, the local-first e-signature CLI and MCP server (the real program ships from PyPI; npx penyaku runs it via uvx)",
   "license": "MIT",
   "type": "module",

@@ -12,7 +12,7 @@ FAILURE_KEYS = {"ok", "command", "error"}
 def test_help_and_version(run_cli):
     top = run_cli("--help")
     assert top.exit_code == 0 and top.stderr == ""
-    for command in ("sign", "convert", "generate", "preview"):
+    for command in ("sign", "convert", "generate", "preview", "mcp"):
         assert command in top.stdout
         help_result = run_cli(command, "--help")
         assert help_result.exit_code == 0, help_result
@@ -21,7 +21,7 @@ def test_help_and_version(run_cli):
         assert "exit codes" in help_result.stdout
     version = run_cli("--version")
     assert version.exit_code == 0
-    assert version.stdout == "penyaku 0.2.0\n"
+    assert version.stdout == "penyaku 0.3.0\n"
 
 
 def test_sign_help_documents_the_coordinate_contract(run_cli):

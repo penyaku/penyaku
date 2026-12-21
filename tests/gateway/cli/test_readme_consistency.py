@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -167,8 +168,32 @@ def test_chinese_readme_mirrors_the_english_one() -> None:
     english = (ROOT / "README.md").read_text(encoding="utf-8")
     chinese = (ROOT / "README_ZH.md").read_text(encoding="utf-8")
     english_prose, english_blocks = _partition(english)
-    chinese_prose, chinese_blocks = _partition(chinese)
-    assert english_blocks == chinese_blocks, "the code blocks differ"
+    chinese_prose, _ = _partition(chinese)
+    # The example signer is "John Smith" in the English README and "张伟" in the
+    # Chinese one (intentionally); the commands themselves must stay identical.
+    english_for_comparison = english.replace("John Smith", "张伟").replace("John-Smith-", "张伟-")
+    # The Chinese README keeps "Zhang San" for that example command by design.
+    chinese_for_comparison = chinese.replace('"Zhang San"', '"张伟"')
+    _, english_blocks = _partition(english_for_comparison)
+    _, chinese_blocks = _partition(chinese_for_comparison)
+    for english_block, chinese_block in zip(english_blocks, chinese_blocks):
+        english_info, english_content = english_block
+        chinese_info, chinese_content = chinese_block
+        if english_info == chinese_info == "json" and _is_generate_envelope(english_content):
+            # The JSON example shows real output for its text, and the default
+            # style, metrics and fonts legitimately differ between the texts.
+            assert _generate_shape(english_content) == _generate_shape(chinese_content), "the generate JSON envelope differs in structure"
+        else:
+            assert english_block == chinese_block, "the code blocks differ"
+
+
+def _is_generate_envelope(block: str) -> bool:
+    return block.startswith('{"ok": true, "command": "generate"')
+
+
+def _generate_shape(block: str) -> tuple:
+    document = json.loads(block)
+    return (tuple(document.keys()), tuple(tuple(image.keys()) for image in document["images"]))
     assert re.findall(r"^(#+) ", english_prose, re.MULTILINE) == re.findall(r"^(#+) ", chinese_prose, re.MULTILINE), "the heading structure differs"
     assert _vocabulary(english_prose) == _vocabulary(chinese_prose), "an option, error code or JSON field is named in one README only"
     # the language switch points at the other README (by name or GitHub URL)

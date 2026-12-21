@@ -371,12 +371,28 @@ def test_password_env_unset_or_empty_is_a_signing_failure_without_leak(run_cli, 
     document = json.loads(result.stdout)
     assert document["error"]["code"] == "PASSPHRASE_MISSING"
     assert document["error"]["category"] == "signing"
-    assert "PENYAKU_TEST_PW is not set or empty" in document["error"]["message"]
+    # the .p12 is encrypted, so the empty source ends as a missing passphrase; the
+    # human (non-TTY) message names both alternative sources, not the variable.
+    assert "not an interactive terminal" in document["error"]["message"]
     assert TEST_PASSPHRASE not in result.stdout + result.stderr
     assert not output.exists()
     human = run_cli(*arguments, env=environment)
     assert human.exit_code == 5 and human.stdout == ""
-    assert "PENYAKU_TEST_PW" in human.stderr and TEST_PASSPHRASE not in human.stderr
+    assert "passphrase" in human.stderr and TEST_PASSPHRASE not in human.stderr
+
+
+@pytest.mark.parametrize("environment", [{}, {"PENYAKU_TEST_PW": ""}], ids=["unset", "empty"])
+def test_password_env_unset_or_empty_is_ignored_for_an_unencrypted_key(run_cli, pdf_fixtures, certificate_fixtures, tmp_path, environment):
+    output = tmp_path / "env-ignored.pdf"
+    arguments = [
+        "sign", pdf_fixtures / "three-pages-a4.pdf", "--cert", certificate_fixtures / "test-signer-a.crt.pem",
+        "--key", certificate_fixtures / "test-signer-a.key.pem",
+        "--password-env", "PENYAKU_TEST_PW", "-o", output, "--json",
+    ]
+    result = run_cli(*arguments, env=environment)
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["signatureKind"] == "certificate"
+    assert output.exists()
 
 def test_password_file_from_stdin_dash(run_cli, pdf_fixtures, certificate_fixtures, tmp_path):
     output = tmp_path / "stdin.pdf"

@@ -286,6 +286,10 @@ def test_missing_user_font_is_an_input_error_and_invalid_font_is_a_usage_error(r
 def test_output_directory_errors_are_input_errors(run_cli, tmp_path):
     result = run_cli("generate", "张伟", "--out-dir", tmp_path / "missing-dir", "--json")
     assert result.exit_code == 3 and json.loads(result.stdout)["error"]["code"] == "OUTPUT_UNWRITABLE"
+    assert "output directory" in json.loads(result.stdout)["error"]["message"]
+    assert "mkdir -p" in json.loads(result.stdout)["error"]["message"]
+    human = run_cli("generate", "张伟", "--out-dir", tmp_path / "missing-dir")
+    assert human.exit_code == 3 and "mkdir -p" in human.stderr
 
 
 # --- assets, licenses, wheel -------------------------------------------------------------------------------------

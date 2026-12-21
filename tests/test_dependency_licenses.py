@@ -22,7 +22,12 @@ PERMISSIVE_IDENTIFIERS = {
 }
 # Packages that are only installed on other platforms (markers in the lock); their
 # licences were read from the PyPI metadata at audit time (ADR 0005).
-PLATFORM_CONDITIONAL_LICENSES = {"tzdata": "Apache-2.0", "colorama": "BSD-3-Clause"}
+PLATFORM_CONDITIONAL_LICENSES = {
+    "tzdata": "Apache-2.0",
+    "colorama": "BSD-3-Clause",
+    "pywin32": "Python Software Foundation License",
+    "httpx2-jsfetch": "BSD-3-Clause",
+}
 # Packages whose metadata names its licences in prose ("BSD-3-Clause, Apache-2.0, dependency licenses")
 # instead of an SPDX expression. The expression is the one the licence texts shipped inside the wheel
 # state (LICENSES/Apache-2.0.txt and LICENSES/BSD-3-Clause.txt, "Apache-2.0 OR BSD-3-Clause" in

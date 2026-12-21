@@ -160,6 +160,11 @@ class LocalHttpPlacementEditor:
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
         try:
             self._say(f"{url}\n")
+            if token is not None:
+                self._say(
+                    "remote access: replace the host part of this URL with an address "
+                    "that reaches this machine; the token is what protects the page\n"
+                )
             if self._open_browser and has_desktop():
                 _open_in_browser(url)
             decided = _wait_for(outcome.decided, None if timeout is None else timeout.seconds)

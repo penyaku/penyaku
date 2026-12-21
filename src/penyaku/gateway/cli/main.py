@@ -57,11 +57,20 @@ def _preview(args: Any, presenter: Presenter, json_mode: bool) -> None:
     presenter.present_preview(run_preview(args), json_mode)
 
 
+def _mcp(args: Any, presenter: Presenter, json_mode: bool) -> None:
+    # Imported lazily: importing the MCP gateway pulls in the composition root's
+    # adapter module only now, so the other commands never pay for the SDK.
+    from penyaku.gateway.mcp import run_mcp_server
+
+    run_mcp_server()
+
+
 _COMMANDS: dict[str, Callable[..., None]] = {
     "sign": _sign,
     "convert": _convert,
     "generate": _generate,
     "preview": _preview,
+    "mcp": _mcp,
 }
 
 

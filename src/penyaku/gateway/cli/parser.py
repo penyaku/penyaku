@@ -34,21 +34,14 @@ from penyaku.domain.signing.model.signature_placement import DEFAULT_SIGNATURE_W
 
 PROGRAM = "penyaku"
 
-COMMANDS = ("sign", "convert", "generate", "preview")
+COMMANDS = ("sign", "convert", "generate", "preview", "mcp")
 
 COORDINATE_SYSTEM_HELP = """\
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 """
 
 EXIT_CODES_EPILOG = """\
@@ -64,53 +57,124 @@ exit codes:
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 """
 
-SIGN_EPILOG = COORDINATE_SYSTEM_HELP + "\n" + """\
-passphrase sources (the passphrase never appears on the command line):
-  --password-file PATH  read it from a file ("-" reads stdin); one trailing newline is removed
-  --password-env VAR    read it from the environment variable VAR (unset or empty fails with
-                        PASSPHRASE_MISSING)
-  neither                prompt on the terminal if the key needs a passphrase and stdin is a
-                        TTY; otherwise fail with PASSPHRASE_MISSING
+SIGN_EPILOG = (
+    COORDINATE_SYSTEM_HELP
+    + "\n"
+    + """\
+json (--json) keys: input, output (absolute paths), signatureKind (image or certificate),
+  visible (whether anything is drawn), page, pageCount.
 
-output:
-  the signed copy is written atomically as an incremental update; INPUT is never
-  modified and the original bytes are the prefix of the output. Encrypted PDFs are
-  rejected (ENCRYPTED_PDF_UNSUPPORTED).
+output: the signed copy is written atomically as an incremental update; INPUT is never
+  modified and the original bytes are its prefix. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
 
-""" + EXIT_CODES_EPILOG
+"""
+    + EXIT_CODES_EPILOG
+    + "\n"
+    + """\
+examples:
+  penyaku sign contract.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50
+  penyaku sign contract.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --pkcs12 me.p12 --password-file pass.txt
+  penyaku sign contract.pdf --invisible --pkcs12 me.p12 --password-file pass.txt
+  penyaku sign contract.pdf --cert me.crt --key me.key --password-env PENYAKU_PASSPHRASE
+"""
+)
 
-PREVIEW_EPILOG = COORDINATE_SYSTEM_HELP + "\n" + """\
-how the composite is made (the default mode):
-  the signature image is stamped onto a temporary copy of INPUT exactly as
-  'penyaku sign --image' stamps it (same placement rules, CropBox and /Rotate
-  applied, stretched to fill the rectangle) and that page is rendered as a
-  viewer displays it, --scale pixels per point: the picture shows what sign
-  will produce. INPUT is never modified; the PNG is written atomically.
+PREVIEW_EPILOG = (
+    COORDINATE_SYSTEM_HELP
+    + "\n"
+    + """\
+how the composite is made (default mode): the image is stamped onto a
+  temporary copy of INPUT exactly as 'penyaku sign --image' stamps it (same rules,
+  CropBox and /Rotate applied, stretched to fill, at --scale px per point) and the PNG
+  is written atomically.
 
-interactive mode (--ui):
-  serves one self-contained page on a local web server (standard library
-  only, no network request) and blocks until the position is confirmed or
-  cancelled. The URL is printed on stderr, one line, even with --json. The
-  page shows the rendered page with the signature as a draggable element:
-  drag it with mouse or touch, nudge it with the arrow keys (1 pt, Shift 10
-  pt), resize it by its bottom-right corner (aspect ratio kept); x, y, width
-  and height in points are shown live.
-  confirm: the rectangle is checked with the rule of sign (entirely on the
-           visible page) and printed on stdout, as arguments for
-           'penyaku sign --image' or as JSON with --json.
-  cancel:  nothing is placed; exit code 130 (Ctrl-C does the same).
-  --timeout ends the wait with PREVIEW_TIMEOUT; otherwise the CLI waits as
-  long as it takes. A browser is opened when a desktop is available
-  (--no-open skips it; not finding one is not an error, the URL is printed).
-  security: bound to 127.0.0.1 by default. With any other --host the URL
-  carries a random token generated for this run and requests without it are
-  refused (403).
+--ui serves a self-contained local page (no network request) and blocks until the
+  position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
+  even with --json. The signature is draggable and resizable (aspect kept); confirm
+  applies the rule of sign. default bind 127.0.0.1; any other --host serves with a
+  per-run URL token and refuses (403) requests without it (--no-open skips the browser).
 
-""" + EXIT_CODES_EPILOG
+json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
+  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
+json (--json) keys, --ui: input, page, pageCount, x, y, width, height (the
+  --page/--x/--y/--width/--height of sign; without --json stdout is that line).
 
-JSON_HELP = "print the result (or the failure) as a single JSON object on stdout"
+"""
+    + EXIT_CODES_EPILOG
+    + "\n"
+    + """\
+examples:
+  penyaku preview report.pdf --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+  no desktop (agent workflow; the JSON's page, x, y, width, height feed back to sign):
+  penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
+"""
+)
 
-GENERATE_EPILOG = f"""\
+JSON_HELP = (
+    'print the result (or the failure) as one JSON object on stdout; envelope: '
+    '{"ok": true|false, "command": ..., on failure "error": {"code", "category", "message"}}'
+)
+
+MCP_EPILOG = """\
+tools: sign, convert, generate, preview (the names mirror the CLI verbs; every tool
+  argument mirrors the matching penyaku CLI option, snake_case: password_file,
+  confirm_token, ...). Results and failures are single JSON documents with the same
+  fields as 'penyaku <command> --json' (plus "tool" instead of "command", and a "hint"
+  inside "error").
+
+human-approval gate (visible signatures):
+  1. call preview with the signer's name in 'name': the result carries
+     confirmation.confirmToken, a one-time token bound to that signer, the document
+     content, the image content and the placement (it expires; see
+     confirmation.expiresInSeconds and confirmation.binding).
+  2. show the composite to a human and get their approval.
+  3. call sign for exactly that placement, repeating 'name' and passing the token as
+     confirm_token. Without a valid token a visible sign is refused (error category
+     "confirmation": CONFIRMATION_REQUIRED, CONFIRMATION_TOKEN_INVALID,
+     CONFIRMATION_MISMATCH). --invisible signatures are not gated.
+
+configuration:
+  Claude Code:            claude mcp add penyaku -- penyaku mcp
+  Claude Desktop (JSON):  {"mcpServers": {"penyaku": {"command": "penyaku", "args": ["mcp"]}}}
+
+PENYAKU_MCP_TOKEN_TTL_SECONDS: token lifetime in seconds (default 900; values <= 0 fall
+  back to the default); at most 128 tokens are pending at once, the oldest is dropped.
+
+startup: transport stdio; the server prints nothing at startup and waits on stdin -
+  silence is normal.
+
+process exit codes (a failing tool does not exit the process):
+  0    the client closed the connection (stdin EOF)
+  130  interrupted (Ctrl-C)
+  1    unexpected internal error (reported on stderr)
+  every tool failure comes back inside the protocol as a tool result
+  {"ok": false, ..., "error": {"code", "category", "message", "hint"}}.
+
+""" + COORDINATE_SYSTEM_HELP + "\n" + """\
+examples:
+  printf '' | penyaku mcp
+  claude mcp add penyaku -- penyaku mcp
+"""
+
+CONVERT_EPILOG = (
+    COORDINATE_SYSTEM_HELP
+    + "\n"
+    + """\
+json (--json) keys: input, output (absolute paths), pages (page count of the PDF).
+
+"""
+    + EXIT_CODES_EPILOG
+    + "\n"
+    + """\
+examples:
+  penyaku convert report.docx
+  penyaku convert report.docx -o report-copy.pdf
+  penyaku convert report.docx --timeout 300 --json
+"""
+)
+
+GENERATE_EPILOG = (
+    f"""\
 styles (see --list-styles): {", ".join(style.id for style in ARTWORK_STYLES)}
   --style {AUTO_STYLE} picks by the script of the text: Chinese or mixed text uses
   chinese-running, pure Latin/digit text uses english-calligraphy.
@@ -118,7 +182,10 @@ styles (see --list-styles): {", ".join(style.id for style in ARTWORK_STYLES)}
 output:
   PNG files with an alpha channel (transparent background unless --background is given),
   named <text-slug>-<style>-<seed>.png in --out-dir; written atomically. With --count N
-  one file per candidate, each drawn with its own seed derived from the base seed.
+  one file per candidate, each drawn with its own seed derived from the base seed. The
+  seed in a file name is that derived per-candidate seed, not the --seed value
+  (--seed 7 gives names like Alice-english-calligraphy-358550648.png); take the file
+  name from --json's images[].path (or stderr) instead of assembling it.
 
 determinism:
   the same text, style, seed, size, colours and fonts always give byte-identical PNG
@@ -133,6 +200,34 @@ fonts and missing characters:
 
 limits: text 1..{MAX_TEXT_LENGTH} characters, --count 1..{MAX_COUNT}, --seed 0..{MAX_SEED},
   --width/--height {MIN_PIXELS}..{MAX_PIXELS} px (default width {DEFAULT_WIDTH}), --padding 0..{MAX_PADDING} px.
+
+json (--json) keys: text, style, seed, count, images[] (path, style, seed, width, height,
+  missingGlyphs, fallbackFonts, usedFonts); with --list-styles: styles[] (id, name,
+  description, category, scripts, fonts).
+
+"""
+    + EXIT_CODES_EPILOG
+    + "\n"
+    + """\
+examples:
+  penyaku generate "Alice" --seed 7
+  penyaku generate "Alice" --style chinese-running --count 3
+  penyaku generate --list-styles --json
+"""
+)
+
+TOP_LEVEL_EPILOG = """\
+quick start (copy and run: artwork -> PDF -> placement check -> signed copy):
+  penyaku generate "Alice" --seed 7
+  penyaku convert report.docx
+  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50
+  no desktop (agent workflow): penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
+
+json (--json): success {"ok": true, "command": ..., ...}; failure {"ok": false, "command": ...,
+  "error": {"code", "category", "message"}}. Exit code 0 exactly when "ok" is true.
+
+run "penyaku <command> --help" for a command's options, JSON keys and examples.
 
 """ + EXIT_CODES_EPILOG
 
@@ -167,7 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
             "convert Office documents to PDF and generate signature artwork. Errors go to "
             "stderr, results to stdout."
         ),
-        epilog=EXIT_CODES_EPILOG,
+        epilog=TOP_LEVEL_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[json_option],
     )
@@ -177,7 +272,15 @@ def build_parser() -> argparse.ArgumentParser:
     sign = commands.add_parser(
         "sign",
         help="sign a PDF with an image, a certificate, or both",
-        description="Write a signed copy of INPUT (INPUT itself is never modified).",
+        description=(
+            "Write a signed copy of INPUT (INPUT itself is never modified). Three ways to sign, at\n"
+            "least one of them (--image may be combined with credentials):\n"
+            "  1. --image PATH with the five placement options (--page --x --y --width --height, all\n"
+            "     five or none): the picture is drawn on the page.\n"
+            "  2. --invisible: certificate signature with nothing drawn (excludes --image and the\n"
+            "     placement options).\n"
+            "  3. --pkcs12 PATH, or --cert PATH together with --key PATH: certificate signature."
+        ),
         epilog=SIGN_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[json_option],
@@ -191,7 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Write INPUT converted to PDF (INPUT itself is never modified). "
             "Supported: .docx .xlsx .pptx .doc .xls .ppt (case-insensitive)."
         ),
-        epilog=EXIT_CODES_EPILOG,
+        epilog=CONVERT_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[json_option],
     )
@@ -222,6 +325,19 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[json_option],
     )
     _add_preview_options(preview)
+
+    commands.add_parser(
+        "mcp",
+        help="run the MCP server (stdio): the four tools sign, convert, generate, preview",
+        description=(
+            "Serve the Model Context Protocol on stdio until the client closes the connection. "
+            "The tools mirror the CLI verbs and return structured JSON; signing a visible placement "
+            "requires a one-time confirmation token that 'preview' mints (the human-approval gate). "
+            "Point your MCP host (Claude Desktop, Claude Code, ...) at 'penyaku mcp'."
+        ),
+        epilog=MCP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     return parser
 
 
@@ -356,79 +472,77 @@ def _add_generate_options(generate: argparse.ArgumentParser) -> None:
 
 
 def _add_preview_options(preview: argparse.ArgumentParser) -> None:
-    preview.add_argument("input", metavar="INPUT", help="PDF document to preview (INPUT itself is never modified)")
+    preview.add_argument("input", metavar="INPUT", help="PDF document to preview (never modified)")
     preview.add_argument(
         "-o",
         "--output",
         metavar="PATH",
-        help="output PNG of the composite (default: <INPUT stem>.preview.png next to INPUT); "
-        "must not be INPUT or --image; not with --ui",
+        help="output PNG of the composite (default: <INPUT stem>.preview.png); not with --ui",
     )
     preview.add_argument(
         "--image",
         metavar="PATH",
         required=True,
-        help="PNG (transparency supported) or JPEG drawn in the rectangle, stretched to fill it",
+        help="PNG (transparency supported) or JPEG, stretched to fill the rectangle",
     )
     preview.add_argument(
         "--scale",
         metavar="N",
         type=float,
         default=DEFAULT_RENDER_SCALE,
-        help=f"pixels per point, > 0 and at most {MAX_RENDER_SCALE:g} (default: %(default)s = 144 dpi, "
-        "an A4 page becomes 1190 x 1684 px)",
+        help=f"pixels per point, > 0, at most {MAX_RENDER_SCALE:g} (default: %(default)s = 144 dpi)",
     )
     preview.add_argument(
         "--grid",
         action="store_true",
-        help="overlay a light coordinate grid labelled in points and the outline of the rectangle",
+        help="overlay a coordinate grid labelled in points and the rectangle outline",
     )
     preview.add_argument(
         "--ui",
         action="store_true",
-        help="interactive mode: a local web page to move the signature, instead of writing the composite",
+        help="interactive mode: a local web page to move the signature, not a composite picture",
     )
     placement = preview.add_argument_group(
         "placement", "signature rectangle: required without --ui, the starting rectangle with it"
     )
     placement.add_argument("--page", metavar="N", type=int, required=True, help="1-based page number to show")
     placement.add_argument(
-        "--x", metavar="PT", type=float, help="left edge, points from the visible page's left (default with --ui: centred)"
+        "--x", metavar="PT", type=float, help="left edge, points from the page's left (default --ui: centred)"
     )
     placement.add_argument(
-        "--y", metavar="PT", type=float, help="top edge, points from the visible page's top (default with --ui: centred)"
+        "--y", metavar="PT", type=float, help="top edge, points from the page's top (default --ui: centred)"
     )
     placement.add_argument(
         "--width",
         metavar="PT",
         type=float,
-        help=f"rectangle width in points (> 0; default with --ui: {DEFAULT_SIGNATURE_WIDTH:g}, shrunk to fit the page)",
+        help=f"rectangle width in points (> 0; default --ui: {DEFAULT_SIGNATURE_WIDTH:g}, shrunk to fit)",
     )
     placement.add_argument(
         "--height",
         metavar="PT",
         type=float,
-        help="rectangle height in points (> 0; default with --ui: --width times the image's height/width)",
+        help="rectangle height in points (> 0; default --ui: --width times the image's aspect)",
     )
     ui = preview.add_argument_group("ui", "interactive mode (--ui)")
     ui.add_argument(
         "--host",
         metavar="ADDR",
         default=DEFAULT_PREVIEW_HOST,
-        help="address to serve the page on (default: %(default)s; any other address requires a token in the URL)",
+        help="address to serve the page on (default: %(default)s; other addresses need a URL token)",
     )
     ui.add_argument(
         "--port",
         metavar="N",
         type=int,
         default=DEFAULT_PREVIEW_PORT,
-        help="TCP port to serve the page on (default: a free port chosen by the operating system)",
+        help="TCP port to serve the page on (default: a free port chosen by the OS)",
     )
     ui.add_argument(
         "--timeout",
         metavar="SECONDS",
         type=float,
-        help="seconds to wait for the position to be confirmed or cancelled (> 0; default: no limit)",
+        help="seconds to wait for the position to be confirmed or cancelled (> 0; default: none)",
     )
     ui.add_argument(
         "--no-open",

@@ -13,7 +13,7 @@ def test_version_prints_name_and_version(capsys):
     with pytest.raises(SystemExit) as excinfo:
         parse_arguments(["--version"])
     assert excinfo.value.code == 0
-    assert capsys.readouterr().out == "penyaku 0.2.0\n"
+    assert capsys.readouterr().out == "penyaku 0.3.0\n"
 
 
 def test_top_level_help_names_all_commands_and_exit_codes(capsys):
@@ -131,8 +131,8 @@ def test_preview_help_explains_both_modes_the_coordinate_system_and_the_security
         "--host", "--port", "--timeout", "--no-open",
         "1-based", "top-left", "CropBox", "/Rotate", "stretched", "upright",
         "'penyaku sign --image'", "temporary copy of INPUT", "written atomically",
-        "arrow keys (1 pt, Shift 10", "exit code 130", "PREVIEW_TIMEOUT",
-        "127.0.0.1", "token", "refused (403)", "exit codes", "130  interrupted",
+        "draggable and resizable", "exit code 130",
+        "127.0.0.1", "token", "refuses (403)", "exit codes", "130  interrupted",
     ):
         assert expected in out
 

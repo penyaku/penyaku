@@ -15,6 +15,30 @@
 | pillow | 12.3.0 | MIT-CMU | 直接依赖（图片解码/渲染） | 是 |
 | pypdfium2 | 5.15.2 | Apache-2.0 OR BSD-3-Clause | 直接依赖（`preview` 页面栅格化；wheel 内置 PDFium，BSD-3-Clause） | 是 |
 | fonttools | 4.69.1 | MIT | 直接依赖（字体 cmap 覆盖检查） | 是 |
+| mcp | 2.4.0 | MIT | 直接依赖（`penyaku mcp`：官方 MCP server SDK，stdio transport） | 是 |
+| mcp-types | 2.4.0 | MIT | mcp（协议类型，SDK 精确锁定同版本） | 是 |
+| pydantic | 2.14.4 | MIT | mcp（tool 输入/输出 schema） | 是 |
+| pydantic-core | 2.50.5 | MIT | pydantic | 是 |
+| annotated-types | 0.8.0 | MIT | pydantic | 是 |
+| typing-inspection | 0.4.5 | MIT | pydantic, typing-extensions | 是 |
+| anyio | 4.16.0 | MIT | mcp（asyncio 抽象） | 是 |
+| httpx2 | 2.18.1 | BSD-3-Clause | mcp（HTTP 客户端，httpx 的后继 fork） | 是 |
+| httpcore2 | 2.18.1 | BSD-3-Clause | httpx2 | 是 |
+| h11 | 0.16.0 | MIT | httpcore2, uvicorn | 是 |
+| truststore | 0.10.5 | MIT | httpcore2 | 是 |
+| jsonschema | 4.26.0 | MIT | mcp（schema 校验） | 是 |
+| jsonschema-specifications | 2025.9.1 | MIT | jsonschema | 是 |
+| referencing | 0.37.0 | MIT | jsonschema | 是 |
+| rpds-py | 2026.9.1 | MIT | referencing | 是 |
+| opentelemetry-api | 1.46.2 | Apache-2.0 | mcp（trace 传播 API，仅 API 无实现） | 是 |
+| pyjwt | 2.15.1 | MIT | mcp（auth，含 crypto extra：cryptography，见上） | 是 |
+| python-multipart | 0.0.37 | Apache-2.0 | mcp（HTTP 表单解析） | 是 |
+| sse-starlette | 4.0.1 | BSD-3-Clause | mcp（HTTP transport 的 SSE 支持；stdio 不经过它） | 是 |
+| starlette | 1.11.2 | BSD-3-Clause | mcp, sse-starlette | 是 |
+| uvicorn | 0.58.0 | BSD-3-Clause | mcp（HTTP transport 的服务器；stdio 不经过它） | 是 |
+| click | 8.5.1 | BSD-3-Clause | uvicorn | 是 |
+| pywin32 | 312 | Python Software Foundation License | mcp（仅 Windows 安装） | 是 |
+| httpx2-jsfetch | 1.0 | BSD-3-Clause | httpx2（仅 emscripten 安装；许可读自 PyPI 元数据） | 是 |
 | asn1crypto | 1.5.1 | MIT | pyhanko, pyhanko-certvalidator, oscrypto | 是 |
 | cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | pyhanko, pyhanko-certvalidator | 是 |
 | cffi | 2.1.1 | MIT-0 | cryptography | 是 |

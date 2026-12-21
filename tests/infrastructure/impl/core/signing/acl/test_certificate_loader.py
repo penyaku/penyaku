@@ -48,7 +48,8 @@ def test_pkcs12_with_wrong_passphrase_is_a_credentials_error(certificate_fixture
     with pytest.raises(CertificateCredentialsError) as excinfo:
         CertificateLoader().load(pkcs12(certificate_fixtures / "test-signer-a.p12"), WRONG)
     assert excinfo.value.code == "CREDENTIALS_ERROR"
-    assert "wrong-passphrase" not in str(excinfo.value)
+    assert "wrong passphrase for PKCS#12 file" in str(excinfo.value)
+    assert "unreadable" not in str(excinfo.value)
 
 
 def test_pkcs12_that_is_not_pkcs12(tmp_path):
@@ -73,8 +74,22 @@ def test_encrypted_pem_key_without_passphrase_needs_one(certificate_fixtures):
 
 def test_encrypted_pem_key_with_wrong_passphrase(certificate_fixtures):
     credentials = pem(certificate_fixtures / "test-signer-a.crt.pem", certificate_fixtures / "test-signer-a.enc.key.pem")
-    with pytest.raises(CertificateCredentialsError):
+    with pytest.raises(CertificateCredentialsError) as excinfo:
         CertificateLoader().load(credentials, WRONG)
+    assert excinfo.value.code == "CREDENTIALS_ERROR"
+    assert "wrong passphrase for private key" in str(excinfo.value)
+    assert "unreadable" not in str(excinfo.value)
+
+
+def test_unreadable_pem_key_is_not_reported_as_a_wrong_passphrase(certificate_fixtures, tmp_path):
+    garbage = tmp_path / "garbage.key.pem"
+    garbage.write_bytes(b"TEST ONLY: not a key")
+    credentials = pem(certificate_fixtures / "test-signer-a.crt.pem", garbage)
+    with pytest.raises(CertificateCredentialsError) as excinfo:
+        CertificateLoader().load(credentials, WRONG)
+    assert excinfo.value.code == "CREDENTIALS_ERROR"
+    assert "no readable PEM key" in str(excinfo.value)
+    assert "wrong passphrase" not in str(excinfo.value)
 
 
 def test_private_key_must_belong_to_the_certificate(certificate_fixtures):
