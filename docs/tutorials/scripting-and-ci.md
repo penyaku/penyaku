@@ -73,28 +73,24 @@ UNSUPPORTED_FORMAT: unsupported input format '.txt' (supported: .docx, .xlsx, .p
 
 ## CI usage (GitHub Actions)
 
-Penyaku is local and offline; a CI job needs a Python 3.12 runner, uv, and LibreOffice for `convert` (the action below installs it on Ubuntu; on Windows/macOS use the runner's LibreOffice or a cached install). Penyaku is not on PyPI yet, so check out the repository and `uv sync` (see [Getting started](getting-started.md)).
+Penyaku is local and offline; a CI job needs a Python 3.12 runner, uv, and LibreOffice for `convert` (the action below installs it on Ubuntu; on Windows/macOS use the runner's LibreOffice or a cached install). Install Penyaku from PyPI: `uv pip install penyaku` (or run it ad hoc with `uvx penyaku …`); a source checkout plus `uv sync` is the developer path (see [Getting started](getting-started.md)).
 
 ```yaml
 jobs:
   sign:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - name: Install LibreOffice (convert only)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice
-      - name: Install Penyaku from source
-        run: |
-          git clone https://github.com/penyaku/penyaku.git src
-          cd src/software/mcp-server && uv sync --locked
+      - name: Install Penyaku from PyPI
+        run: uv pip install penyaku
       - name: Convert, preview, sign
         run: |
-          cd src/software/mcp-server
-          uv run penyaku convert "$CI_INPUT" --json > convert.json
+          uvx penyaku convert "$CI_INPUT" --json > convert.json
           pdf=$(jq -r '.output' convert.json)
-          uv run penyaku preview "$pdf" --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --json > preview.json
-          uv run penyaku sign "$pdf" --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --json > sign.json
+          uvx penyaku preview "$pdf" --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --json > preview.json
+          uvx penyaku sign "$pdf" --image sig.png --page 1 --x 72 --y 720 --width 150 --height 50 --json > sign.json
           test "$(jq -r '.ok' sign.json)" = "true"
         env:
           CI_INPUT: ${{ vars.CI_INPUT }}
@@ -104,7 +100,7 @@ jobs:
 
 Tips:
 
-- Always pass `--json` in automation and branch on `.ok`; human-mode stdout lines are for interactive use.
+- Always pass `--json` in automation and branch on `.ok`; human-mode stdout lines are for interactive use. In CI, `uvx penyaku …` needs no install step; with `uv pip install penyaku` the plain `penyaku …` command works the same.
 - Assert the exit code, not stderr text; messages can change wording, exit codes and `error.code` are the contract.
 - Use `--timeout` on `convert` so a stuck LibreOffice cannot hang the job; use `--timeout` on `preview --ui` so an unattended run cannot wait forever (`PREVIEW_TIMEOUT`, exit 5).
 - Batch several signatures by signing the previous output again ([Signing PDFs → stacking](signing.md#stacking-several-signatures)).

@@ -12,7 +12,7 @@ One command line program, `penyaku`, with five subcommands:
 - `preview` — show where a signature will land before you sign.
 - `mcp` — run the same four verbs as an MCP server for AI agents ([tutorial](mcp-server.md)).
 
-> Penyaku is **not on PyPI yet** (v0.3.0 is unreleased). Installation today is from source; there is no `pip install penyaku` and no Homebrew formula. "Current version does not support" notes like this one appear wherever a tutorial mentions something the CLI does not (yet) do.
+> Penyaku is on PyPI ([pypi.org/project/penyaku](https://pypi.org/project/penyaku/)): `uvx penyaku --version` runs it without installing and `pip install penyaku` puts it on your `PATH` (there is no Homebrew formula). This tutorial runs from a source checkout instead, so every example works with the repository's own test fixtures. "Current version does not support" notes like this one appear wherever a tutorial mentions something the CLI does not (yet) do.
 
 ## Step 1 — get the source and install
 

@@ -199,7 +199,7 @@ $ uv run penyaku preview contract.pdf --image sig.png --page 1 --x 72 --y 720 --
 Tool failures are JSON error results, not process crashes. The `confirmation` category is the human-approval gate ([details](mcp-server.md#a-real-session)):
 
 ```json
-{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirm_token' set to the preview result's confirmation.confirmToken"}}
 ```
 
 ```json
@@ -228,4 +228,4 @@ Tool failures are JSON error results, not process crashes. The `confirmation` ca
 
 **Where does the passphrase go?** Only into `--password-file` / `--password-env` / the terminal prompt — never onto the command line, and it never appears in stdout, stderr or JSON ([Signing PDFs](signing.md#the-three-passphrase-sources)).
 
-**Is Penyaku on PyPI?** Not yet (v0.3.0 unreleased) — install from source ([Getting started](getting-started.md#step-1--get-the-source-and-install)).
+**Is Penyaku on PyPI?** Yes ([pypi.org/project/penyaku](https://pypi.org/project/penyaku/)) — `uvx penyaku …` or `pip install penyaku`; a source checkout is the developer path ([Getting started](getting-started.md#step-1--get-the-source-and-install)).

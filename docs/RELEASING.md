@@ -23,13 +23,13 @@ Per release:
 
 ## npm (org `penyaku`)
 
-The launcher package lives at `software/mcp-server/npm/`. One-time setup:
+The launcher package lives at `npm/` (repository root relative). One-time setup:
 
 - create the free npm organization `penyaku` (https://www.npmjs.com/org/create) with the owner account; the unscoped package `penyaku` must be published by an account/org member. From January 2027 npm requires 2FA or trusted publishing for publishing — use trusted publishing (below) or granular tokens with 2FA; do not create a classic bypass token.
 
 Per release (after the PyPI release of the same version):
 
-1. `cd software/mcp-server/npm`; confirm `package.json` `version` equals the released PyPI version.
+1. `cd npm`; confirm `package.json` `version` equals the released PyPI version.
 2. `npm pack` and smoke-test the tarball: `npx -y ./penyaku-<version>.tgz --version` (needs PyPI to have the version, or point `UVX_PATH` at `scripts/fake-uvx-penyaku.sh` for a local run) and `UVX_PATH=/nonexistent npx -y ./penyaku-<version>.tgz --version` (must print the install hint, exit non-zero).
 3. Publish: `npm publish --access public --provenance` (logged-in maintainer of org `penyaku`; 2FA via OTP or, once the repository is public, the connected-GitHub provenance flow). The package is unscoped; `@penyaku/*` scope packages may follow later under the same org.
 4. Verify: `npx -y penyaku@<version> --version` in a clean shell; the package page https://www.npmjs.com/package/penyaku shows the provenance badge.

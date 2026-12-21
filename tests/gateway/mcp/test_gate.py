@@ -63,6 +63,8 @@ def test_signing_without_a_token_is_refused_with_the_preview_hint() -> None:
         gate.validate_and_consume(None, A4_PLACEMENT)
     assert raised.value.code == CONFIRMATION_REQUIRED
     assert "preview" in raised.value.hint
+    # the hint names the sign parameter the agent must fill, snake_case as in the schema
+    assert "confirm_token" in raised.value.hint
 
 
 def test_an_unknown_token_is_refused() -> None:

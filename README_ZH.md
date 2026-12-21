@@ -4,7 +4,7 @@
 
 > 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) <!-- PyPI badge：等 v0.3.0 发到 PyPI 后再加 -->
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) [![PyPI](https://img.shields.io/pypi/v/penyaku)](https://pypi.org/project/penyaku/)
 
 文档与落地页：https://www.penyaku.com/
 
@@ -18,22 +18,15 @@
 
 ## 快速开始
 
-**尚未发布到 PyPI**，没有可 `pip install` 的包：请在本仓库的源码检出中运行（Python 3.12，`uv` 管理）。
+从 PyPI 安装——`uvx penyaku --version` 免安装直接运行，`pip install penyaku` 把 `penyaku` 放进 `PATH`（源码检出见下文「开发与测试」）：
 
 ```sh
-uv sync --locked
-uv run penyaku --version
-uv run penyaku generate --list-styles
-make verify
-uv build
+uvx penyaku --version
+uvx penyaku generate --list-styles
+uvx penyaku generate "Alice" --seed 7
 ```
 
-`uv run penyaku --version` 打印出版本号，检出就绪。第一张签名图只要一条命令：`uv run penyaku generate "Alice" --seed 7` 会在当前目录写出一张透明 PNG，风格按文本语种自动选择。
-
-- `uv sync --locked`：按 `uv.lock` 精确安装（含 dev 依赖）。
-- `uv run penyaku …`：在这个虚拟环境里运行 CLI（激活环境后直接用 `penyaku` 命令，效果相同）。
-- `make verify`：`uv sync --locked` + `pytest` + `uv build`，一条命令验证全部。需要 LibreOffice、poppler 或 OpenSSL 的 e2e 用例在缺少对应工具时 skip。
-- `uv build`（也是 `make verify` 的最后一步）：wheel + sdist 到 `dist/`。
+第一张签名图只要一条命令：`uvx penyaku generate "Alice" --seed 7` 会在当前目录写出一张透明 PNG，风格按文本语种自动选择。源码检出是开发者路径：`uv sync --locked` 按 `uv.lock` 精确安装（含 dev 依赖），`uv run penyaku …` 在该虚拟环境里运行 CLI，`make verify` 一条命令跑完 `uv sync --locked` + `pytest` + `uv build`（需要 LibreOffice、poppler 或 OpenSSL 的 e2e 用例在缺少对应工具时 skip；`uv build` 把 wheel 和 sdist 放进 `dist/`）。
 
 `convert` 需要本机安装 LibreOffice（`soffice`）；`sign`/`preview`/`generate` 不需要任何外部程序。
 
@@ -146,28 +139,28 @@ exit codes:
 
 通过 MCP 签署默认分两步：凡是可见落点，没有任何一次调用能直接签成。
 
-1. `preview` 渲染合成图，并铸造一次性 `confirmToken`，绑定签署人（`name`，缺省为空）、预览时文档与签名图的 SHA-256（绑定内容而非路径：移动文件没问题，改动内容不行），以及落点。token 900 秒后过期；环境变量 `PENYAKU_MCP_TOKEN_TTL_SECONDS`（> 0 的秒数）可覆盖 TTL，同时最多挂起 128 个 token（最旧的先淘汰）。
+1. `preview` 渲染合成图，并在 `confirmation.confirmToken` 里铸造一次性 token，绑定签署人（`name`，缺省为空）、预览时文档与签名图的 SHA-256（绑定内容而非路径：移动文件没问题，改动内容不行），以及落点。token 900 秒后过期；环境变量 `PENYAKU_MCP_TOKEN_TTL_SECONDS`（> 0 的秒数）可覆盖 TTL，同时最多挂起 128 个 token（最旧的先淘汰）。
 2. 人查看合成图并确认（或不确认）。
 3. `sign` 用完全相同的参数加上 `confirm_token` 重复调用。server 在签署时对实际文件重新计算哈希并比对全部绑定：任何差异——文档内容、图片内容、落点、签署人——都以 `CONFIRMATION_MISMATCH` 失败，且 token 对真正被确认过的绑定仍然有效。未知、过期或已使用的 token 以 `CONFIRMATION_TOKEN_INVALID` 失败；缺 token 以 `CONFIRMATION_REQUIRED` 失败。第一次通过校验的签署调用会消耗 token，即使随后的签署本身失败。token 只存在于 server 进程内存中：server 重启即清空，也不写入任何地方。
 
 token 按签署人区分：`sign` 必须重复铸造 token 时用的 `name`，两个并行任务无法花掉彼此的确认。错误 JSON（门禁有自己的 `confirmation` 类别）：
 
 ```json
-{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirm_token' set to the preview result's confirmation.confirmToken"}}
 ```
 
 不可见证书签名（`invisible`，不画任何东西）在本版本**不在门禁范围内**：没有给人看的落点，而只基于元数据的确认可以被 Agent 自己完成。这是 v1 的明确范围决定；设计记录与备选方案见 [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)。
 
 ### 接入 Claude Desktop / Claude Code
 
-Penyaku 尚未发布到 PyPI，配置指向本仓库的一份检出（绝对路径）：
+Penyaku 已发布到 PyPI（或用 `uvx` 即用即取：首次使用时自动下载并缓存）：
 
 ```json
 {
   "mcpServers": {
     "penyaku": {
-      "command": "uv",
-      "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]
+      "command": "uvx",
+      "args": ["penyaku", "mcp"]
     }
   }
 }
@@ -176,8 +169,10 @@ Penyaku 尚未发布到 PyPI，配置指向本仓库的一份检出（绝对路�
 Claude Code 使用同样的结构；最快的方式是：
 
 ```console
-$ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp
+$ claude mcp add penyaku -- uvx penyaku mcp
 ```
+
+开发者从源码检出运行时把命令指向检出：`"command": "uv", "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]`，以及 `claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp`。
 
 证书私钥的口令永远不经过模型：用 `password_file` 传文件，或用 `password_env` 传环境变量——该变量必须设置在 `penyaku mcp` 进程的环境中。
 
@@ -883,7 +878,7 @@ make build
 可见落点不能：走 MCP 时必须先由 `preview` 把合成图给人看，`sign` 需要为这次预览铸造的一次性确认 token。不可见证书签名（`--invisible`）在本版本不在门禁范围内——这是 v1 的明确范围决定（见 [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)）。
 
 **Penyaku 上 PyPI 了吗？**
-还没有：请从源码检出运行（`uv sync --locked`，然后 `uv run penyaku …`），见上文「快速开始」。
+上了：[pypi.org/project/penyaku](https://pypi.org/project/penyaku/)——用 `uvx penyaku …`（免安装）或 `pip install penyaku` 安装；源码检出（`uv sync --locked`，然后 `uv run penyaku …`）也可以，那是开发者路径。
 
 **支持哪些格式？**
 `sign` 与 `preview` 处理 PDF；`convert` 把 `.docx .xlsx .pptx .doc .xls .ppt` 转成 PDF；签名图为 PNG（支持透明）或 JPEG；`generate` 绘制 1–40 个字符的文本。

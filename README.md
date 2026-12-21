@@ -4,7 +4,7 @@ English | [简体中文](https://github.com/penyaku/penyaku/blob/main/README_ZH.
 
 > Keep both READMEs in step: whenever the command surface changes (options, help text, output, exit codes), update `README.md` and `README_ZH.md` together. `tests/gateway/cli/test_readme_consistency.py` compares the command output documented here with the real CLI.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) <!-- PyPI badge: add once v0.3.0 is published to PyPI -->
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) [![PyPI](https://img.shields.io/pypi/v/penyaku)](https://pypi.org/project/penyaku/)
 
 Docs & landing page: https://www.penyaku.com/
 
@@ -18,22 +18,15 @@ Docs & landing page: https://www.penyaku.com/
 
 ## Quickstart
 
-Penyaku is **not published on PyPI yet**, so there is nothing to `pip install`: run it from a source checkout of this repository (Python 3.12, managed with `uv`).
+Install from PyPI — `uvx penyaku --version` runs it without installing, `pip install penyaku` puts `penyaku` on your `PATH`:
 
 ```sh
-uv sync --locked
-uv run penyaku --version
-uv run penyaku generate --list-styles
-make verify
-uv build
+uvx penyaku --version
+uvx penyaku generate --list-styles
+uvx penyaku generate "Alice" --seed 7
 ```
 
-The checkout is ready when `uv run penyaku --version` prints a version. The first signature picture is one command: `uv run penyaku generate "Alice" --seed 7` writes a transparent PNG into the current directory, with the style chosen automatically from the text's script.
-
-- `uv sync --locked` installs exactly what `uv.lock` pins, dev dependencies included.
-- `uv run penyaku …` runs the CLI inside that virtual environment (with the environment active, the plain `penyaku` command behaves the same).
-- `make verify` runs `uv sync --locked`, `pytest` and `uv build`: one command that checks everything. End-to-end cases that need LibreOffice, poppler or OpenSSL are skipped when the tool is missing.
-- `uv build` (also the last step of `make verify`) puts the wheel and the sdist into `dist/`.
+The first signature picture is one command: `uvx penyaku generate "Alice" --seed 7` writes a transparent PNG into the current directory, with the style chosen automatically from the text's script. The source checkout (see Development and testing below) is the developer path: `uv sync --locked` installs exactly what `uv.lock` pins (dev dependencies included), `uv run penyaku …` runs the CLI inside that virtual environment, and `make verify` runs `uv sync --locked`, `pytest` and `uv build` in one command (cases that need LibreOffice, poppler or OpenSSL are skipped when the tool is missing; `uv build` puts the wheel and the sdist into `dist/`).
 
 `convert` needs LibreOffice (`soffice`) installed on the machine; `sign`, `preview` and `generate` need no external program.
 
@@ -146,28 +139,28 @@ A `preview` result (the composite also travels as an image content block, so a p
 
 Signing through MCP defaults to two steps: nothing with a visible placement signs in a single call.
 
-1. `preview` renders the composite picture and mints a one-time `confirmToken`, bound to the signer (`name`, `""` when absent), the SHA-256 of the document and of the signature picture **as previewed** (content, not path: moving a file is fine, changing it is not), and the placement. The token expires after 900 seconds; the environment variable `PENYAKU_MCP_TOKEN_TTL_SECONDS` (a number of seconds > 0) overrides the TTL, and at most 128 tokens are pending at once (the oldest is dropped).
+1. `preview` renders the composite picture and mints a one-time token in `confirmation.confirmToken`, bound to the signer (`name`, `""` when absent), the SHA-256 of the document and of the signature picture **as previewed** (content, not path: moving a file is fine, changing it is not), and the placement. The token expires after 900 seconds; the environment variable `PENYAKU_MCP_TOKEN_TTL_SECONDS` (a number of seconds > 0) overrides the TTL, and at most 128 tokens are pending at once (the oldest is dropped).
 2. The person looks at the composite picture and approves (or not).
 3. `sign` repeats the very same arguments plus `confirm_token`. The server re-hashes the actual files at signing time and compares the whole binding: any difference — document content, picture content, placement, signer — fails with `CONFIRMATION_MISMATCH` and leaves the token valid for what was actually approved. An unknown, expired or already-used token fails with `CONFIRMATION_TOKEN_INVALID`; a missing token with `CONFIRMATION_REQUIRED`. The first sign attempt that validates consumes the token, even if the signing itself then fails. Tokens live only in the server process's memory: a server restart clears them, and nothing is written anywhere.
 
 Tokens are per signer: `sign` must repeat the `name` the token was minted for, so two parallel jobs cannot spend each other's approvals. Error JSON, with the gate's own `confirmation` category:
 
 ```json
-{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirm_token' set to the preview result's confirmation.confirmToken"}}
 ```
 
 Invisible certificate signatures (`invisible`, nothing drawn) are **not** gated in this version: there is no placement a person could look at, and a metadata-only confirmation could be completed by the agent itself. This is a deliberate v1 scope decision; the design record and the alternatives are in [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md).
 
 ### Connecting Claude Desktop / Claude Code
 
-Penyaku is not published on PyPI yet, so the configuration points at a checkout of this repository (an absolute path):
+With Penyaku installed from PyPI (or ad hoc via `uvx`, which downloads and caches it on first use):
 
 ```json
 {
   "mcpServers": {
     "penyaku": {
-      "command": "uv",
-      "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]
+      "command": "uvx",
+      "args": ["penyaku", "mcp"]
     }
   }
 }
@@ -176,8 +169,10 @@ Penyaku is not published on PyPI yet, so the configuration points at a checkout 
 Claude Code reads the same shape; the quickest way is:
 
 ```console
-$ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp
+$ claude mcp add penyaku -- uvx penyaku mcp
 ```
+
+Developers running from a source checkout instead point the command at it: `"command": "uv", "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]`, and `claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp`.
 
 The passphrase of a certificate key never travels through the model: pass a file with `password_file` or an environment variable with `password_env` — the variable must be set in the `penyaku mcp` process's environment.
 
@@ -883,7 +878,7 @@ No. It runs locally and offline, with no network requests, and there is no daemo
 Not with a visible placement: over MCP, `preview` must show a person the composite picture first, and `sign` needs the one-time confirmation token minted for exactly that previewed placement. Invisible certificate signatures (`--invisible`) are not gated in this version — a deliberate v1 scope decision (see [ADR 0010](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)).
 
 **Is Penyaku on PyPI?**
-Not yet: run it from a source checkout (`uv sync --locked`, then `uv run penyaku …`); see Quickstart above.
+Yes: [pypi.org/project/penyaku](https://pypi.org/project/penyaku/) — install with `uvx penyaku …` (no install step) or `pip install penyaku`; a source checkout (`uv sync --locked`, then `uv run penyaku …`) works too and is the developer path.
 
 **Which formats does it handle?**
 `sign` and `preview` work on PDF; `convert` turns `.docx .xlsx .pptx .doc .xls .ppt` into PDF; signature pictures are PNG (transparency supported) or JPEG; `generate` draws 1–40 characters of text.

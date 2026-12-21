@@ -66,7 +66,7 @@ Claude Code (one line):
 $ claude mcp add penyaku -- penyaku mcp
 ```
 
-Claude Desktop (and any MCP host with JSON config) — `mcpServers` entry:
+Claude Desktop (and any MCP host with JSON config) — `mcpServers` entry (to run the PyPI package without installing it, use `"command": "uvx", "args": ["penyaku", "mcp"]` instead):
 
 ```json
 {
@@ -127,7 +127,7 @@ The token is one-time and bound to the **content** of the document and image (SH
 **Sign without a token** — refused:
 
 ```json
-{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirm_token' set to the preview result's confirmation.confirmToken"}}
 ```
 
 **Sign with the token** (`confirm_token`; `name` must repeat the preview's signer) — succeeds:

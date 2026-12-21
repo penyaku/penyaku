@@ -43,7 +43,8 @@ CONFIRMATION_MISMATCH = "CONFIRMATION_MISMATCH"
 
 REQUIRED_HINT = (
     "call the 'preview' tool with exactly these arguments; show the returned composite picture "
-    "to a human; then repeat this call with 'confirmToken' taken from the preview result"
+    "to a human; then repeat this call with 'confirm_token' set to the preview result's "
+    "confirmation.confirmToken"
 )
 
 
