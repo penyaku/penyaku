@@ -75,3 +75,17 @@ def test_load_signature_image_converts_unusual_modes_and_keeps_the_file_format(t
 
     with pytest.raises(InvalidSignatureImageError):
         load_signature_image(gif)
+
+
+def test_a_decompression_bomb_is_an_invalid_signature_image(tmp_path, monkeypatch):
+    """Pillow refuses images over twice its pixel safety limit; the CLI must say INVALID_IMAGE, not crash."""
+    from PIL import Image
+
+    from penyaku.domain.signing.errors import InvalidSignatureImageError
+    from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import load_signature_image
+
+    huge = tmp_path / "bomb.png"
+    Image.new("RGB", (20000, 20000)).save(huge, compress_level=0)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)  # anything over 2 pixels is a "bomb" now
+    with pytest.raises(InvalidSignatureImageError, match="too large"):
+        load_signature_image(huge)

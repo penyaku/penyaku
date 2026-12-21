@@ -9,9 +9,11 @@ the right way up.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
+from PIL.Image import DecompressionBombError
 from pyhanko.pdf_utils import generic
 from pyhanko.pdf_utils.generic import pdf_name
 from pyhanko.pdf_utils.images import PdfImage
@@ -23,6 +25,15 @@ from penyaku.domain.common.io_errors import (
     translated_read_errors,
 )
 from penyaku.domain.signing.errors import InvalidSignatureImageError
+from penyaku.domain.signing.model.image_resolution import (
+    ImageResolution,
+    MaxPpi,
+    MAX_PPI,
+    PreparedImageResolution,
+    effective_ppi,
+    pixels_needed,
+    warnings_for,
+)
 from penyaku.domain.signing.model.page_geometry import PageBox, PageGeometry
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 
@@ -39,6 +50,11 @@ def load_signature_image(path: Path) -> Image.Image:
         except UnidentifiedImageError as error:
             raise InvalidSignatureImageError(
                 f"signature image cannot be decoded as PNG or JPEG: {path} ({error})"
+            ) from None
+        except DecompressionBombError as error:
+            raise InvalidSignatureImageError(
+                f"signature image is too large to decode (over twice Pillow's {Image.MAX_IMAGE_PIXELS} "
+                f"pixel safety limit): {path} ({error})"
             ) from None
         with opened:
             try:
@@ -58,6 +74,61 @@ def load_signature_image(path: Path) -> Image.Image:
             # Pillow leaves ``format`` unset on an image it created; this one still is the decoded file.
             converted.format = opened.format
             return converted
+
+
+def prepare_signature_image(
+    image: Image.Image, rectangle_pt: tuple[float, float], max_ppi: MaxPpi
+) -> PreparedSignatureImage:
+    """The pixels that will be embedded, plus the resolution warnings they earn.
+
+    Above the cap an axis is resampled down to exactly the cap's pixel count
+    (LANCZOS, alpha kept, pixel counts rounded); below ``LOW_PPI`` an axis is
+    only warned about. The metadata (pHYs/JFIF) was already ignored at decode
+    time; the rectangle alone decides the effective ppi.
+    """
+    original = image.size
+    warnings: list[str] = []
+    if max_ppi.enabled:
+        # Scale both axes by one factor so the largest axis lands exactly on the cap: the
+        # aspect ratio is kept (the smallest acceptable pixel size on the other axis).
+        axis_ppi = effective_ppi(original, rectangle_pt)
+        factor = max(axis_ppi) / max_ppi.value
+        if factor > 1.0:
+            target = (round(original[0] / factor), round(original[1] / factor))
+            if image.mode == "P":
+                # Pillow resizes a palette image with NEAREST (LANCZOS silently downgraded);
+                # converting to RGBA first keeps the smooth resampling and the alpha.
+                image = image.convert("RGBA")
+            resampled = image.resize(target, Image.Resampling.LANCZOS)
+            resampled.format = image.format
+            image = resampled
+            warnings.append("resampled")
+    resolution = ImageResolution(size_px=image.size, ppi=effective_ppi(image.size, rectangle_pt))
+    warnings.extend(warnings_for(resolution, rectangle_pt))
+    return PreparedSignatureImage(image=image, resolution=resolution, warnings=tuple(warnings))
+
+
+@dataclass(frozen=True)
+class PreparedSignatureImage:
+    """The image as it will be embedded, with the effective resolution and the warnings."""
+
+    image: Image.Image
+    resolution: ImageResolution
+    warnings: tuple[str, ...]
+
+    @property
+    def report(self) -> PreparedImageResolution:
+        """The domain-side view: resolution and warnings, no Pillow object."""
+        return PreparedImageResolution(resolution=self.resolution, warnings=self.warnings)
+
+
+class PillowSignatureImagePreparerClient:
+    """``SignatureImagePreparerClient`` backed by Pillow (decoding and resampling)."""
+
+    def prepare(
+        self, image_path: Path, rectangle_pt: tuple[float, float], max_ppi: MaxPpi
+    ) -> PreparedSignatureImage:
+        return prepare_signature_image(load_signature_image(image_path), rectangle_pt, max_ppi).report
 
 
 class SignatureImageStamp(StaticContentStamp):

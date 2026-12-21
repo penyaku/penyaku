@@ -18,6 +18,7 @@ from penyaku.domain.signing.application.param.sign_pdf_param import SignPdfParam
 from penyaku.domain.signing.model.render_scale import DEFAULT_RENDER_SCALE
 from penyaku.gateway.cli.commands.convert import run_convert
 from penyaku.gateway.cli.commands.generate import run_generate
+from penyaku.domain.signing.model.image_resolution import DEFAULT_MAX_PPI
 from penyaku.gateway.cli.commands.preview import run_preview
 from penyaku.gateway.cli.commands.sign import prepare_sign
 from penyaku.gateway.mcp.gate import (
@@ -95,6 +96,7 @@ def _sign(
     contact_info: str | None = None,
     pades: bool = False,
     confirm_token: str | None = None,
+    max_ppi: float = DEFAULT_MAX_PPI,
 ) -> ToolOutcome:
     """Mirror ``penyaku sign``; a visible placement only signs with a confirmed gate token."""
     args = SimpleNamespace(
@@ -117,6 +119,7 @@ def _sign(
         reason=reason,
         contact_info=contact_info,
         pades=pades,
+        max_ppi=max_ppi,
     )
     request, passphrase = prepare_sign(args)
     if request.placement is not None:
@@ -195,6 +198,7 @@ def _preview(
     grid: bool = False,
     output: str | None = None,
     name: str | None = None,
+    max_ppi: float = DEFAULT_MAX_PPI,
 ) -> ToolOutcome:
     """Mirror ``penyaku preview`` in composite mode and mint the gate's confirmation token.
 
@@ -211,6 +215,7 @@ def _preview(
         y=y,
         width=width,
         height=height,
+        max_ppi=max_ppi,
         output=output,
         host=DEFAULT_PREVIEW_HOST,
         port=DEFAULT_PREVIEW_PORT,

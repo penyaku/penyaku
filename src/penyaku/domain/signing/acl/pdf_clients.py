@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from penyaku.domain.signing.model.credentials import SecretPassphrase
+from penyaku.domain.signing.model.image_resolution import MaxPpi, PreparedImageResolution
 from penyaku.domain.signing.model.page_image import PageImage, PageImageSize
 from penyaku.domain.signing.model.pdf_document import PdfDocument
 from penyaku.domain.signing.model.placement_session import PlacementSession
@@ -63,6 +64,16 @@ class PassphrasePromptClient(Protocol):
         ...
 
 
+class SignatureImagePreparerClient(Protocol):
+    """Loads a signature image and prepares it for the rectangle (resampling included)."""
+
+    def prepare(
+        self, image_path: Path, rectangle_pt: tuple[float, float], max_ppi: MaxPpi
+    ) -> PreparedImageResolution:
+        """Decode ``image_path`` and prepare it; errors map to the signing failures."""
+        ...
+
+
 class PdfPageRendererClient(Protocol):
     """Renders pages as the viewer displays them (CropBox applied, then ``/Rotate``)."""
 
@@ -78,6 +89,13 @@ class PdfPageRendererClient(Protocol):
         """Render a 1-based page at ``scale`` pixels per point and return it as PNG.
 
         Raises ``PreviewFailedError`` when the page cannot be rendered.
+        """
+        ...
+
+    def embedded_image_resolution(self, request: SignatureRequest) -> PreparedImageResolution:
+        """The pixels the stamp embedded for ``request``, with their resolution report.
+
+        Raises ``InvalidSignatureImageError``/``InputNotFoundError``/``InputUnreadableError``.
         """
         ...
 

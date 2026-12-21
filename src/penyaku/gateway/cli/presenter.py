@@ -23,6 +23,7 @@ from penyaku.domain.signing.application.param.preview_signature_placement_param 
     SignaturePreview,
 )
 from penyaku.domain.signing.application.param.sign_pdf_param import SignedPdf
+from penyaku.domain.signing.model.image_resolution import pixels_needed, suggested_placement
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureKind
 from penyaku.gateway.cli.error_mapper import USAGE, Failure
@@ -58,19 +59,19 @@ class Presenter:
         self._stderr = sys.stderr if stderr is None else stderr
 
     def present_signed_pdf(self, result: SignedPdf, json_mode: bool) -> None:
-        self._success(
-            SIGN,
-            json_mode,
-            payload={
-                "input": str(result.source),
-                "output": str(result.output),
-                "signatureKind": result.kind.value,
-                "visible": result.visible,
-                "page": result.page,
-                "pageCount": result.page_count,
-            },
-            status=self._signature_status(result),
-        )
+        payload: dict = {
+            "input": str(result.source),
+            "output": str(result.output),
+            "signatureKind": result.kind.value,
+            "visible": result.visible,
+            "page": result.page,
+            "pageCount": result.page_count,
+        }
+        if result.image_resolution is not None:
+            payload.update(self._image_payload(result.image_resolution, result.image_warnings))
+        self._success(SIGN, json_mode, payload=payload, status=self._signature_status(result))
+        if result.image_warnings:
+            self._write_image_warnings(result.image_warnings, result.image_resolution, result.image_rectangle_pt)
 
     def present_converted_pdf(self, result: ConvertedPdf, json_mode: bool) -> None:
         self._success(
@@ -93,30 +94,35 @@ class Presenter:
 
     def present_signature_preview(self, result: SignaturePreview, json_mode: bool) -> None:
         placement = result.placement
+        payload: dict = {
+            "input": str(result.source),
+            "page": result.page,
+            "pageCount": result.page_count,
+            "output": str(result.output),
+            "imageWidth": result.image_width,
+            "imageHeight": result.image_height,
+            "pageWidth": result.page_width,
+            "pageHeight": result.page_height,
+            "x": placement.x,
+            "y": placement.y,
+            "width": placement.width,
+            "height": placement.height,
+            "scale": result.scale.value,
+            "grid": result.grid,
+        }
+        if result.image_resolution is not None:
+            payload.update(self._image_payload(result.image_resolution, result.image_warnings))
         self._success(
             PREVIEW,
             json_mode,
-            payload={
-                "input": str(result.source),
-                "page": result.page,
-                "pageCount": result.page_count,
-                "output": str(result.output),
-                "imageWidth": result.image_width,
-                "imageHeight": result.image_height,
-                "pageWidth": result.page_width,
-                "pageHeight": result.page_height,
-                "x": placement.x,
-                "y": placement.y,
-                "width": placement.width,
-                "height": placement.height,
-                "scale": result.scale.value,
-                "grid": result.grid,
-            },
+            payload=payload,
             status=(
                 f"preview of the image signature on page {result.page} of {result.page_count}, "
                 f"{placement.describe()} -> {result.output}"
             ),
         )
+        if result.image_warnings:
+            self._write_image_warnings(result.image_warnings, result.image_resolution, result.image_rectangle_pt)
 
     def present_chosen_placement(self, result: ChosenPlacement, json_mode: bool) -> None:
         placement = result.placement
@@ -237,6 +243,42 @@ class Presenter:
 
     def _emit(self, document: dict) -> None:
         self._stdout.write(json.dumps(document, ensure_ascii=False) + "\n")
+
+    def _write_image_warnings(self, warnings: tuple[str, ...], resolution, rectangle_pt) -> None:
+        """One stderr line per image warning, with the numbers needed to fix it."""
+        if resolution is None or rectangle_pt is None:
+            return
+        width_px, height_px = resolution.size_px
+        x_ppi, y_ppi = resolution.ppi
+        rectangle_text = f"{rectangle_pt[0]:g}x{rectangle_pt[1]:g} pt"
+        for code in warnings:
+            if code == "low-resolution":
+                self._stderr.write(
+                    f"warning: image is low-resolution ({width_px}x{height_px} px over {rectangle_text} = "
+                    f"{x_ppi:.0f}x{y_ppi:.0f} ppi; 72 ppi needs at least "
+                    f"{pixels_needed(72, rectangle_pt[0])}x{pixels_needed(72, rectangle_pt[1])} px, "
+                    f"144 ppi {pixels_needed(144, rectangle_pt[0])}x{pixels_needed(144, rectangle_pt[1])} px)\n"
+                )
+            elif code == "stretched":
+                width, height = suggested_placement((width_px, height_px), rectangle_pt)
+                self._stderr.write(
+                    f"warning: image is stretched ({width_px}x{height_px} px, aspect {width_px / height_px:.2f}, "
+                    f"into a {rectangle_text} rectangle, aspect {rectangle_pt[0] / rectangle_pt[1]:.2f}); "
+                    f"keep the image's aspect with --width {width:g} --height {height:g}\n"
+                )
+            else:  # resampled
+                self._stderr.write(
+                    f"warning: image was resampled to {width_px}x{height_px} px (imagePpi in the JSON)\n"
+                )
+
+    @staticmethod
+    def _image_payload(resolution, warnings: tuple[str, ...]) -> dict:
+        """The three resolution keys shared by sign and preview."""
+        return {
+            "imageSizePx": list(resolution.size_px),
+            "imagePpi": [round(axis, 1) for axis in resolution.ppi],
+            "imageWarnings": list(warnings),
+        }
 
     @staticmethod
     def _signature_status(result: SignedPdf) -> str:

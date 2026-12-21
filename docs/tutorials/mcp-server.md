@@ -99,10 +99,12 @@ Every tool argument mirrors the matching `penyaku` CLI option (snake_case). Real
 |---|---|---|
 | `convert` | `input`, `output`, `soffice`, `timeout` | [penyaku convert](converting.md) |
 | `generate` | `text`, `list_styles`, `style`, `count`, `seed`, `out_dir`, `width`, `height`, `ink`, `background`, `font`, `padding` | [penyaku generate](generating-artwork.md) |
-| `preview` | `input`, `output`, `image`, `page`, `x`, `y`, `width`, `height`, `scale`, `grid`, `name` | [penyaku preview](previewing-placement.md) |
-| `sign` | `input`, `output`, `page`, `x`, `y`, `width`, `height`, `image`, `invisible`, `pkcs12`, `cert`, `key`, `password_file`, `password_env`, `name`, `location`, `reason`, `contact_info`, `pades`, `confirm_token` | [penyaku sign](signing.md) |
+| `preview` | `input`, `output`, `image`, `page`, `x`, `y`, `width`, `height`, `scale`, `grid`, `max_ppi`, `name` | [penyaku preview](previewing-placement.md) |
+| `sign` | `input`, `output`, `page`, `x`, `y`, `width`, `height`, `image`, `max_ppi`, `invisible`, `pkcs12`, `cert`, `key`, `password_file`, `password_env`, `name`, `location`, `reason`, `contact_info`, `pades`, `confirm_token` | [penyaku sign](signing.md) |
 
-Two tool-only details: `preview` takes `name` (the signer a token will be bound to) and `sign` takes `confirm_token` (the gate's token). `preview` runs in composite mode (no `--ui`) and returns the composite as an inline image block plus the `output` path.
+Three tool-only details: `preview` takes `name` (the signer a token will be bound to), `sign` takes `confirm_token` (the gate's token) and both image tools take `max_ppi` (the oversampling cap, default 600, 0 = never resample). `preview` runs in composite mode (no `--ui`) and returns the composite as an inline image block plus the `output` path.
+
+The sign and preview results carry `imageSizePx` (the pixels embedded), `imagePpi` (effective ppi per axis) and `imageWarnings` (`resampled` / `low-resolution` / `stretched`) — [ADR 0011](../adr/0011-image-resolution.md).
 
 Results are the same JSON documents the CLI prints with `--json`, with `"tool"` instead of `"command"`; failures carry a `hint` on top of `code`/`category`/`message`. A failing tool is a protocol-level error result — it never kills the server process.
 
@@ -119,7 +121,7 @@ Captured from one live stdio session (Python `mcp` SDK client), against the repo
 **Preview with a signer name** — the result carries the composite (`output`, plus an inline image block) and the gate's `confirmation`:
 
 ```json
-{"ok": true, "tool": "preview", "input": "/tmp/penyaku-tour/contract.pdf", "page": 1, "pageCount": 3, "output": "/tmp/penyaku-tour/contract.preview.png", "imageWidth": 1190, "imageHeight": 1684, "pageWidth": 595.0, "pageHeight": 842.0, "x": 72.0, "y": 720.0, "width": 150.0, "height": 50.0, "scale": 2.0, "grid": false, "confirmation": {"confirmToken": "Jj1TmMSry4piuU7BM-27w1XnOdvuduSl", "expiresInSeconds": 900, "binding": {"signer": "A. Programmer", "sourceSha256": "abd28c8914581ffede25da871e8ed085b057882393d3886cc67bc540108b9a8c", "imageSha256": "b2ce0576ca8bf92e7506fd6f4968c61837a9e4fe742500e5fcb0633ec62c3859", "page": 1, "x": 72.0, "y": 720.0, "width": 150.0, "height": 50.0}}}
+{"ok": true, "tool": "preview", "input": "/tmp/penyaku-tour/contract.pdf", "page": 1, "pageCount": 3, "output": "/tmp/penyaku-tour/contract.preview.png", "imageWidth": 1190, "imageHeight": 1684, "pageWidth": 595.0, "pageHeight": 842.0, "x": 72.0, "y": 720.0, "width": 150.0, "height": 50.0, "scale": 2.0, "grid": false, "imageSizePx": [600, 216], "imagePpi": [288.0, 311.0], "imageWarnings": ["stretched"], "confirmation": {"confirmToken": "Jj1TmMSry4piuU7BM-27w1XnOdvuduSl", "expiresInSeconds": 900, "binding": {"signer": "A. Programmer", "sourceSha256": "abd28c8914581ffede25da871e8ed085b057882393d3886cc67bc540108b9a8c", "imageSha256": "b2ce0576ca8bf92e7506fd6f4968c61837a9e4fe742500e5fcb0633ec62c3859", "page": 1, "x": 72.0, "y": 720.0, "width": 150.0, "height": 50.0}}}
 ```
 
 The token is one-time and bound to the **content** of the document and image (SHA-256), the placement, and the signer name — not to file paths, so a moved file still matches.
@@ -133,7 +135,7 @@ The token is one-time and bound to the **content** of the document and image (SH
 **Sign with the token** (`confirm_token`; `name` must repeat the preview's signer) — succeeds:
 
 ```json
-{"ok": true, "tool": "sign", "input": "/tmp/penyaku-tour/contract.pdf", "output": "/tmp/penyaku-tour/contract.signed.pdf", "signatureKind": "image", "visible": true, "page": 1, "pageCount": 3}
+{"ok": true, "tool": "sign", "input": "/tmp/penyaku-tour/contract.pdf", "output": "/tmp/penyaku-tour/contract.signed.pdf", "signatureKind": "image", "visible": true, "page": 1, "pageCount": 3, "imageSizePx": [600, 216], "imagePpi": [288.0, 311.0], "imageWarnings": ["stretched"]}
 ```
 
 **Reusing the token** — a spent token is refused (`CONFIRMATION_TOKEN_INVALID`); run `preview` again. Presenting a still-valid token for a **different** placement/document/image/signer reports `CONFIRMATION_MISMATCH` and leaves the token valid for what was actually approved:

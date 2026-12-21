@@ -30,20 +30,18 @@ The full contract is in the help:
 ```console
 $ penyaku sign --help
 usage: penyaku sign [-h] [--json] [-o PATH] [--page N] [--x PT] [--y PT]
-                    [--width PT] [--height PT] [--image PATH] [--invisible]
-                    [--pkcs12 PATH] [--cert PATH] [--key PATH]
+                    [--width PT] [--height PT] [--image PATH] [--max-ppi N]
+                    [--invisible] [--pkcs12 PATH] [--cert PATH] [--key PATH]
                     [--password-file PATH] [--password-env VAR] [--name NAME]
                     [--location LOCATION] [--reason REASON]
                     [--contact-info INFO] [--pades]
                     INPUT
 
-Write a signed copy of INPUT (INPUT itself is never modified). Three ways to sign, at
-least one of them (--image may be combined with credentials):
-  1. --image PATH with the five placement options (--page --x --y --width --height, all
-     five or none): the picture is drawn on the page.
-  2. --invisible: certificate signature with nothing drawn (excludes --image and the
-     placement options).
-  3. --pkcs12 PATH, or --cert PATH together with --key PATH: certificate signature.
+Write a signed copy of INPUT (never modified). Three ways, at least one
+(--image may be combined with credentials):
+  1. --image PATH with the five placement options (all five or none): the picture is drawn.
+  2. --invisible: certificate signature with nothing drawn (excludes --image/placement).
+  3. --pkcs12 PATH, or --cert PATH with --key PATH: certificate signature.
 
 positional arguments:
   INPUT                 PDF document to sign
@@ -55,41 +53,42 @@ options:
                         ..., on failure "error": {"code", "category",
                         "message"}}
   -o PATH, --output PATH
-                        output PDF (default: <INPUT stem>.signed.pdf next to
-                        INPUT); must not be INPUT
-  --name NAME           signer name written into the signature dictionary
+                        output PDF (default: <INPUT stem>.signed.pdf; not
+                        INPUT)
+  --name NAME           signer name in the signature dictionary
   --location LOCATION   signing location
   --reason REASON       signing reason
-  --contact-info INFO   signer contact information
-  --pades               use the PAdES subfilter ETSI.CAdES.detached (default:
-                        adbe.pkcs7.detached)
+  --contact-info INFO   signer contact info
+  --pades               use the PAdES subfilter (default: adbe.pkcs7.detached)
 
 placement:
-  signature rectangle, required with --image
+  the rectangle, required with --image
 
   --page N              1-based page number
-  --x PT                left edge, points from the visible page's left
-  --y PT                top edge, points from the visible page's top
-  --width PT            rectangle width in points (> 0)
-  --height PT           rectangle height in points (> 0)
-  --image PATH          PNG (transparency supported) or JPEG drawn in the
-                        rectangle, stretched to fill it
-  --invisible           certificate signature with nothing drawn; excludes
-                        --image and the placement options
+  --x PT                left edge, points from the page's left
+  --y PT                top edge, points from the page's top
+  --width PT            rectangle width, points (> 0)
+  --height PT           rectangle height, points (> 0)
+  --image PATH          PNG (alpha supported) or JPEG drawn in the rectangle,
+                        stretched to fill
+  --max-ppi N           resampling cap in ppi (LANCZOS); 0 = never (default:
+                        600)
+  --invisible           certificate signature with nothing drawn (excludes
+                        --image/placement)
 
 credentials:
-  certificate signature: one of the two forms
+  certificate signature: one of two forms
 
-  --pkcs12 PATH         PKCS#12/PFX file with certificate and private key
-  --cert PATH           PEM certificate (leaf first, then the chain)
-  --key PATH            PEM private key, encrypted or not
+  --pkcs12 PATH         PKCS#12/PFX file: certificate and private key
+  --cert PATH           PEM certificate (leaf first, then chain)
+  --key PATH            PEM private key (encrypted or not)
 
 passphrase:
-  where the private key's passphrase comes from (mutually exclusive)
+  the key's passphrase comes from one of these (exclusive)
 
   --password-file PATH  read the passphrase from a file ("-" = stdin)
-  --password-env VAR    read the passphrase from environment variable VAR
-                        (unset or empty: PASSPHRASE_MISSING)
+  --password-env VAR    passphrase from environment variable VAR (unset or
+                        empty: PASSPHRASE_MISSING)
 
 coordinates (all commands): pages are 1-based; origin = the top-left of the page as
   displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
@@ -97,20 +96,21 @@ coordinates (all commands): pages are 1-based; origin = the top-left of the page
   down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
   stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-json (--json) keys: input, output (absolute paths), signatureKind (image or certificate),
-  visible (whether anything is drawn), page, pageCount.
+resolution of --image: ppi = pixels / (points / 72) per axis (pHYs/JFIF ignored); above 600 ppi
+  an axis is resampled to it ('resampled'; --max-ppi 0 keeps every pixel), below 72 ppi warns
+  low-resolution, aspect off >= 2 percent warns stretched (docs/adr/0011).
 
-output: the signed copy is written atomically as an incremental update; INPUT is never
-  modified and the original bytes are its prefix. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
+json (--json) keys: input, output (absolute paths), signatureKind (image/certificate), visible
+  (anything drawn?), page, pageCount, imageSizePx, imagePpi, imageWarnings (--image only).
+
+output: atomic incremental update; INPUT never modified. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 
@@ -146,6 +146,7 @@ image signature on page 1 of 3, 3 pages -> /tmp/penyaku-tour/default-demo.signed
 
 - The output must not be the input (`OUTPUT_CONFLICTS_WITH_INPUT`, exit 2).
 - Encrypted PDFs are rejected (`ENCRYPTED_PDF_UNSUPPORTED`, exit 5); decrypt first — current version does not support signing encrypted PDFs.
+- Resolution: what lands in the PDF is your pixels against the rectangle (`ppi = pixels / (points / 72)` per axis; pHYs/JFIF metadata is ignored). Above 600 ppi an axis is resampled down (LANCZOS; `--max-ppi 0` keeps every pixel), below 72 ppi warns low-resolution, an aspect difference of 2 percent or more warns stretched — all exit 0. See [ADR 0011](../adr/0011-image-resolution.md) and the JSON's `imageSizePx`/`imagePpi`/`imageWarnings`.
 
 ## Way 2: PKCS#12 alone, or invisible
 
@@ -263,11 +264,12 @@ image signature on page 3 of 3, 3 pages -> /tmp/penyaku-tour/signed-twice.pdf
 
 ## JSON output
 
-`--json` prints exactly one object on stdout (keys: `input`, `output`, `signatureKind` — `image` or `certificate` —, `visible`, `page`, `pageCount`); on success stderr is empty:
+`--json` prints exactly one object on stdout (keys: `input`, `output`, `signatureKind` — `image` or `certificate` —, `visible`, `page`, `pageCount`, and with an image `imageSizePx`/`imagePpi`/`imageWarnings` — [ADR 0011](../adr/0011-image-resolution.md)); on success the human status and any image warnings go to stderr:
 
 ```console
 $ uv run penyaku sign contract.pdf --image sig.png --page 3 --x 100 --y 100 --width 120 --height 40 --json -o signed-json.pdf
-{"ok": true, "command": "sign", "input": "/tmp/penyaku-tour/contract.pdf", "output": "/tmp/penyaku-tour/signed-json.pdf", "signatureKind": "image", "visible": true, "page": 3, "pageCount": 3}
+{"ok": true, "command": "sign", "input": "/tmp/penyaku-tour/contract.pdf", "output": "/tmp/penyaku-tour/signed-json.pdf", "signatureKind": "image", "visible": true, "page": 3, "pageCount": 3, "imageSizePx": [200, 100], "imagePpi": [120.0, 180.0], "imageWarnings": ["stretched"]}
+warning: image is stretched (200x100 px, aspect 2.00, into a 120x40 pt rectangle, aspect 3.00); keep the image's aspect with --width 120 --height 60
 ```
 
 ## Errors you will hit first

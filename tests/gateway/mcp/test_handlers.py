@@ -181,5 +181,6 @@ def test_preview_payload_mirrors_the_cli_fields(tmp_path) -> None:
     expected = {
         "ok", "tool", "input", "page", "pageCount", "output", "imageWidth", "imageHeight",
         "pageWidth", "pageHeight", "x", "y", "width", "height", "scale", "grid", "confirmation",
+        "imageSizePx", "imagePpi", "imageWarnings",
     }
     assert set(outcome.json) == expected

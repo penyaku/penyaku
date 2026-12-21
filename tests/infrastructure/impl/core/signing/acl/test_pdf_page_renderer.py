@@ -13,6 +13,7 @@ from penyaku.domain.signing.model.page_geometry import PageBox, PageGeometry
 from penyaku.domain.signing.model.render_scale import RenderScale
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureRequest
+from penyaku.infrastructure.impl.core.signing.acl.pdf_inspector import PypdfPdfInspectorClient
 from penyaku.infrastructure.impl.core.signing.acl.coordinate_grid import (
     draw_coordinate_grid,
     grid_step,
@@ -30,7 +31,8 @@ pytest.importorskip("pypdfium2")
 BLUE = (0, 0, 220)
 GREEN = (0, 200, 0)
 WHITE = (255, 255, 255)
-RENDERER = PdfiumPdfPageRendererClient(stamper=PyHankoPdfSigningClient())
+
+RENDERER = PdfiumPdfPageRendererClient(stamper=PyHankoPdfSigningClient(), inspector=PypdfPdfInspectorClient())
 # (fixture, page, displayed size in pt at 72 dpi): the sizes tests/e2e/test_sign_e2e.py verifies with poppler
 PAGES = [
     ("three-pages-a4.pdf", 2, (595, 842)),

@@ -99,6 +99,24 @@ def test_composite_shows_exactly_what_sign_produces_on_rotated_and_cropped_pages
     assert mean < 1.0 and share < 0.02, (largest, mean, share)
 
 
+def test_composite_reports_resampled_like_sign(run_cli, pdf_fixtures, tmp_path):
+    """The preview's resolution fields describe the same preparation the stamp does."""
+    source = tmp_path / "contract.pdf"
+    source.write_bytes((pdf_fixtures / "three-pages-a4.pdf").read_bytes())
+    image = tmp_path / "huge.png"
+    Image.new("RGB", (6000, 2000), (0, 200, 0)).save(image)
+    output = tmp_path / "preview.png"
+    document = json.loads(run_cli("preview", source, "--image", image, *rectangle(1, 100, 100), "-o", output, "--json").stdout)
+    assert document["imageSizePx"] == [1667, 556]
+    assert document["imagePpi"] == [600.1, 400.3]
+    assert document["imageWarnings"] == ["resampled", "stretched"]
+    signed = tmp_path / "signed.pdf"
+    sign_document = json.loads(run_cli("sign", source, "--image", image, *rectangle(1, 100, 100), "-o", signed, "--json").stdout)
+    assert (sign_document["imageSizePx"], sign_document["imagePpi"], sign_document["imageWarnings"]) == (
+        document["imageSizePx"], document["imagePpi"], document["imageWarnings"],
+    )
+
+
 @pytest.mark.parametrize("mode", ["rgb", "1-bit", "alpha-source"])
 def test_composite_of_a_pillow_generated_pdf(run_cli, image_fixtures, tmp_path, mode):
     """Pillow-written PDFs (65536 free-list head, ADR 0009) preview through the same stamping path."""
@@ -159,6 +177,7 @@ def test_composite_default_output_streams_grid_and_json(run_cli, pdf_fixtures, i
     assert set(document) == {
         "ok", "command", "input", "page", "pageCount", "output", "imageWidth", "imageHeight",
         "pageWidth", "pageHeight", "x", "y", "width", "height", "scale", "grid",
+        "imageSizePx", "imagePpi", "imageWarnings",
     }
     assert (document["ok"], document["command"], document["input"], document["output"], document["pageCount"], document["grid"]) == (
         True, "preview", str(source), str(output), 3, True,

@@ -40,7 +40,7 @@ def test_sign_help_explains_the_coordinate_system_passwords_and_exit_codes(capsy
         "--password-file",
         "--password-env",
         "PASSPHRASE_MISSING",
-        "ENCRYPTED_PDF_UNSUPPORTED",
+        "ENCRYPTED_PDF_UNSUPPORTED", "resolution of --image",
         "--pades",
         "--invisible",
         "exit codes",
@@ -130,7 +130,7 @@ def test_preview_help_explains_both_modes_the_coordinate_system_and_the_security
         "--page", "--x", "--y", "--width", "--height", "--image", "--scale", "--grid", "--ui",
         "--host", "--port", "--timeout", "--no-open",
         "1-based", "top-left", "CropBox", "/Rotate", "stretched", "upright",
-        "'penyaku sign --image'", "temporary copy of INPUT", "written atomically",
+        "'penyaku sign --image'", "temporary copy of INPUT", "written atomically", "--max-ppi",
         "draggable and resizable", "exit code 130",
         "127.0.0.1", "token", "refuses (403)", "exit codes", "130  interrupted",
     ):

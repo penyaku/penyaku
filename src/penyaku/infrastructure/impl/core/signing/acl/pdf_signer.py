@@ -18,6 +18,7 @@ from penyaku.domain.common.io_errors import (
 from penyaku.domain.signing.errors import InvalidPdfError, PdfSigningFailedError
 from penyaku.domain.signing.model.credentials import SecretPassphrase
 from penyaku.domain.signing.model.pdf_document import PdfDocument
+from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import (
     SignatureProfile,
     SignatureRequest,
@@ -31,6 +32,7 @@ from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import (
     SignatureImageStamp,
     SignatureImageStampStyle,
     load_signature_image,
+    prepare_signature_image,
 )
 
 _SUBFILTERS = {
@@ -59,9 +61,11 @@ class PyHankoPdfSigningClient:
     def stamp_image(self, request: SignatureRequest, document: PdfDocument) -> None:
         placement = request.placement
         geometry = document.geometry_for(placement.page)
-        image = load_signature_image(request.image)
+        prepared = prepare_signature_image(
+            load_signature_image(request.image), _rectangle_pt(placement, geometry), request.max_ppi
+        )
         with self._open_source(request) as writer:
-            stamp = SignatureImageStamp(writer, image, geometry, placement)
+            stamp = SignatureImageStamp(writer, prepared.image, geometry, placement)
             annotation = _stamp_annotation(stamp)
             page_ref = writer.find_page_for_modification(placement.page - 1)[0]
             writer.register_annotation(page_ref, writer.add_object(annotation))
@@ -81,8 +85,10 @@ class PyHankoPdfSigningClient:
             placement = request.placement
             if placement is not None:
                 geometry = document.geometry_for(placement.page)
-                image = load_signature_image(request.image)
-                stamp_style = SignatureImageStampStyle(image, geometry, placement)
+                prepared = prepare_signature_image(
+                    load_signature_image(request.image), _rectangle_pt(placement, geometry), request.max_ppi
+                )
+                stamp_style = SignatureImageStampStyle(prepared.image, geometry, placement)
                 rect = geometry.visual_bounds(
                     placement.x, placement.y, placement.width, placement.height
                 )
@@ -123,6 +129,11 @@ class PyHankoPdfSigningClient:
                     raise InvalidPdfError(
                         f"input PDF could not be processed: {request.source} ({error})"
                     ) from None
+
+
+def _rectangle_pt(placement: SignaturePlacement, geometry: PageGeometry) -> tuple[float, float]:
+    """The signature rectangle's width and height in points."""
+    return placement.width, placement.height
 
 
 def _stamp_annotation(stamp: SignatureImageStamp) -> generic.DictionaryObject:

@@ -26,6 +26,7 @@ from penyaku.domain.artwork.model.artwork_size import (
 from penyaku.domain.artwork.model.artwork_style import ARTWORK_STYLES, AUTO_STYLE
 from penyaku.domain.artwork.model.artwork_text import MAX_TEXT_LENGTH
 from penyaku.domain.artwork.model.signature_artwork_request import MAX_COUNT
+from penyaku.domain.signing.model.image_resolution import DEFAULT_MAX_PPI
 from penyaku.domain.signing.model.render_scale import (
     DEFAULT_RENDER_SCALE,
     MAX_RENDER_SCALE,
@@ -47,12 +48,10 @@ coordinates (all commands): pages are 1-based; origin = the top-left of the page
 EXIT_CODES_EPILOG = """\
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 """
@@ -61,11 +60,14 @@ SIGN_EPILOG = (
     COORDINATE_SYSTEM_HELP
     + "\n"
     + """\
-json (--json) keys: input, output (absolute paths), signatureKind (image or certificate),
-  visible (whether anything is drawn), page, pageCount.
+resolution of --image: ppi = pixels / (points / 72) per axis (pHYs/JFIF ignored); above 600 ppi
+  an axis is resampled to it ('resampled'; --max-ppi 0 keeps every pixel), below 72 ppi warns
+  low-resolution, aspect off >= 2 percent warns stretched (docs/adr/0011).
 
-output: the signed copy is written atomically as an incremental update; INPUT is never
-  modified and the original bytes are its prefix. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
+json (--json) keys: input, output (absolute paths), signatureKind (image/certificate), visible
+  (anything drawn?), page, pageCount, imageSizePx, imagePpi, imageWarnings (--image only).
+
+output: atomic incremental update; INPUT never modified. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
 
 """
     + EXIT_CODES_EPILOG
@@ -83,10 +85,9 @@ PREVIEW_EPILOG = (
     COORDINATE_SYSTEM_HELP
     + "\n"
     + """\
-how the composite is made (default mode): the image is stamped onto a
-  temporary copy of INPUT exactly as 'penyaku sign --image' stamps it (same rules,
-  CropBox and /Rotate applied, stretched to fill, at --scale px per point) and the PNG
-  is written atomically.
+how the composite is made (default mode): the image is stamped onto a temporary copy of INPUT
+  exactly as 'penyaku sign --image' stamps it (same rules, CropBox and /Rotate applied,
+  stretched to fill, at --scale px per point), written atomically.
 
 --ui serves a self-contained local page (no network request) and blocks until the
   position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
@@ -95,7 +96,8 @@ how the composite is made (default mode): the image is stamped onto a
   per-run URL token and refuses (403) requests without it (--no-open skips the browser).
 
 json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
-  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
+  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid, imageSizePx,
+  imagePpi, imageWarnings (the image's pixels, ppi and warnings; same rules as sign).
 json (--json) keys, --ui: input, page, pageCount, x, y, width, height (the
   --page/--x/--y/--width/--height of sign; without --json stdout is that line).
 
@@ -273,13 +275,11 @@ def build_parser() -> argparse.ArgumentParser:
         "sign",
         help="sign a PDF with an image, a certificate, or both",
         description=(
-            "Write a signed copy of INPUT (INPUT itself is never modified). Three ways to sign, at\n"
-            "least one of them (--image may be combined with credentials):\n"
-            "  1. --image PATH with the five placement options (--page --x --y --width --height, all\n"
-            "     five or none): the picture is drawn on the page.\n"
-            "  2. --invisible: certificate signature with nothing drawn (excludes --image and the\n"
-            "     placement options).\n"
-            "  3. --pkcs12 PATH, or --cert PATH together with --key PATH: certificate signature."
+            "Write a signed copy of INPUT (never modified). Three ways, at least one\n"
+            "(--image may be combined with credentials):\n"
+            "  1. --image PATH with the five placement options (all five or none): the picture is drawn.\n"
+            "  2. --invisible: certificate signature with nothing drawn (excludes --image/placement).\n"
+            "  3. --pkcs12 PATH, or --cert PATH with --key PATH: certificate signature."
         ),
         epilog=SIGN_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -347,43 +347,50 @@ def _add_sign_options(sign: argparse.ArgumentParser) -> None:
         "-o",
         "--output",
         metavar="PATH",
-        help="output PDF (default: <INPUT stem>.signed.pdf next to INPUT); must not be INPUT",
+        help="output PDF (default: <INPUT stem>.signed.pdf; not INPUT)",
     )
-    placement = sign.add_argument_group("placement", "signature rectangle, required with --image")
+    placement = sign.add_argument_group("placement", "the rectangle, required with --image")
     placement.add_argument("--page", metavar="N", type=int, help="1-based page number")
-    placement.add_argument("--x", metavar="PT", type=float, help="left edge, points from the visible page's left")
-    placement.add_argument("--y", metavar="PT", type=float, help="top edge, points from the visible page's top")
-    placement.add_argument("--width", metavar="PT", type=float, help="rectangle width in points (> 0)")
-    placement.add_argument("--height", metavar="PT", type=float, help="rectangle height in points (> 0)")
+    placement.add_argument("--x", metavar="PT", type=float, help="left edge, points from the page's left")
+    placement.add_argument("--y", metavar="PT", type=float, help="top edge, points from the page's top")
+    placement.add_argument("--width", metavar="PT", type=float, help="rectangle width, points (> 0)")
+    placement.add_argument("--height", metavar="PT", type=float, help="rectangle height, points (> 0)")
     placement.add_argument(
         "--image",
         metavar="PATH",
-        help="PNG (transparency supported) or JPEG drawn in the rectangle, stretched to fill it",
+        help="PNG (alpha supported) or JPEG drawn in the rectangle, stretched to fill",
+    )
+    placement.add_argument(
+        "--max-ppi",
+        metavar="N",
+        type=float,
+        default=DEFAULT_MAX_PPI,
+        help="resampling cap in ppi (LANCZOS); 0 = never (default: 600)",
     )
     placement.add_argument(
         "--invisible",
         action="store_true",
-        help="certificate signature with nothing drawn; excludes --image and the placement options",
+        help="certificate signature with nothing drawn (excludes --image/placement)",
     )
-    credentials = sign.add_argument_group("credentials", "certificate signature: one of the two forms")
-    credentials.add_argument("--pkcs12", metavar="PATH", help="PKCS#12/PFX file with certificate and private key")
-    credentials.add_argument("--cert", metavar="PATH", help="PEM certificate (leaf first, then the chain)")
-    credentials.add_argument("--key", metavar="PATH", help="PEM private key, encrypted or not")
-    passphrase = sign.add_argument_group("passphrase", "where the private key's passphrase comes from (mutually exclusive)")
+    credentials = sign.add_argument_group("credentials", "certificate signature: one of two forms")
+    credentials.add_argument("--pkcs12", metavar="PATH", help="PKCS#12/PFX file: certificate and private key")
+    credentials.add_argument("--cert", metavar="PATH", help="PEM certificate (leaf first, then chain)")
+    credentials.add_argument("--key", metavar="PATH", help="PEM private key (encrypted or not)")
+    passphrase = sign.add_argument_group("passphrase", "the key's passphrase comes from one of these (exclusive)")
     passphrase.add_argument("--password-file", metavar="PATH", help='read the passphrase from a file ("-" = stdin)')
     passphrase.add_argument(
         "--password-env",
         metavar="VAR",
-        help="read the passphrase from environment variable VAR (unset or empty: PASSPHRASE_MISSING)",
+        help="passphrase from environment variable VAR (unset or empty: PASSPHRASE_MISSING)",
     )
-    sign.add_argument("--name", metavar="NAME", help="signer name written into the signature dictionary")
+    sign.add_argument("--name", metavar="NAME", help="signer name in the signature dictionary")
     sign.add_argument("--location", metavar="LOCATION", help="signing location")
     sign.add_argument("--reason", metavar="REASON", help="signing reason")
-    sign.add_argument("--contact-info", metavar="INFO", help="signer contact information")
+    sign.add_argument("--contact-info", metavar="INFO", help="signer contact info")
     sign.add_argument(
         "--pades",
         action="store_true",
-        help="use the PAdES subfilter ETSI.CAdES.detached (default: adbe.pkcs7.detached)",
+        help="use the PAdES subfilter (default: adbe.pkcs7.detached)",
     )
 
 
@@ -496,6 +503,13 @@ def _add_preview_options(preview: argparse.ArgumentParser) -> None:
         "--grid",
         action="store_true",
         help="overlay a coordinate grid labelled in points and the rectangle outline",
+    )
+    preview.add_argument(
+        "--max-ppi",
+        metavar="N",
+        type=float,
+        default=DEFAULT_MAX_PPI,
+        help="resampling cap in ppi (LANCZOS); 0 = never (default: 600)",
     )
     preview.add_argument(
         "--ui",

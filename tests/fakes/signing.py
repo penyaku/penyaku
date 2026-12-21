@@ -16,6 +16,7 @@ from penyaku.domain.signing.model.page_image import PageImage, PageImageSize
 from penyaku.domain.signing.model.pdf_document import PdfDocument
 from penyaku.domain.signing.model.placement_session import PlacementSession
 from penyaku.domain.signing.model.preview_timeout import PreviewTimeout
+from penyaku.domain.signing.model.image_resolution import PreparedImageResolution
 from penyaku.domain.signing.model.render_scale import RenderScale
 from penyaku.domain.signing.model.signature_placement import SignaturePlacement
 from penyaku.domain.signing.model.signature_request import SignatureRequest
@@ -70,6 +71,19 @@ class StubPassphrasePromptClient:
         return SecretPassphrase(self.passphrase)
 
 
+class FakeSignatureImagePreparerClient:
+    """Prepares nothing: the given size is the embedded one, warnings stay empty."""
+
+    def __init__(self, image_size: tuple[int, int] = (600, 300)) -> None:
+        self.image_size = image_size
+
+    def prepare(self, image_path, rectangle_pt, max_ppi) -> PreparedImageResolution:
+        from penyaku.domain.signing.model.image_resolution import ImageResolution, effective_ppi
+
+        resolution = ImageResolution(size_px=self.image_size, ppi=effective_ppi(self.image_size, rectangle_pt))
+        return PreparedImageResolution(resolution=resolution, warnings=())
+
+
 class FakePdfPageRendererClient:
     def __init__(self, image_size: tuple[int, int] = (600, 300), error: Exception | None = None) -> None:
         self.image_size = image_size
@@ -83,6 +97,12 @@ class FakePdfPageRendererClient:
         if self.error is not None:
             raise self.error
         return self.image_size
+
+    def embedded_image_resolution(self, request: SignatureRequest) -> PreparedImageResolution:
+        """The fake stamps nothing; the prepared report equals the given one."""
+        return FakeSignatureImagePreparerClient(self.image_size).prepare(
+            request.image, (request.placement.width, request.placement.height), request.max_ppi
+        )
 
     def render_page(self, pdf_path: Path, page: int, scale: RenderScale) -> PageImage:
         self.rendered.append((pdf_path, page, scale))

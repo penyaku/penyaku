@@ -33,6 +33,7 @@ GATE_SUMMARY = (
 DEFAULT_CONVERSION_TIMEOUT_SECONDS = 120.0
 DEFAULT_GENERATED_STYLE = "auto"
 DEFAULT_PREVIEW_SCALE = 2.0
+DEFAULT_MAX_PPI = 600.0
 DEFAULT_OUTPUT_DIRECTORY = "."
 
 MAX_EMBEDDED_IMAGE_BYTES = 8 * 1024 * 1024
@@ -125,6 +126,7 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
         grid: bool = False,
         output: str | None = None,
         name: str | None = None,
+        max_ppi: float = DEFAULT_MAX_PPI,
     ):
         """Render one PDF page with the signature image at the given rectangle into a composite PNG.
 
@@ -133,7 +135,8 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
         'confirmation' object) bound to this document, image, placement and 'name' (the signer the
         token is for; the later 'sign' call must repeat it). x, y, width and height are required,
         in points from the visible page's top-left, exactly as 'penyaku preview' demands. 'scale'
-        is pixels per point (> 0, at most 8).
+        is pixels per point (> 0, at most 8). 'max_ppi' is the oversampling cap in ppi: an axis
+        above it is resampled down (LANCZOS); 0 = never resample.
         """
         return _result(
             handlers.preview(
@@ -148,6 +151,7 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
                 grid=grid,
                 output=output,
                 name=name,
+                max_ppi=max_ppi,
             )
         )
 
@@ -173,6 +177,7 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
         contact_info: str | None = None,
         pades: bool = False,
         confirm_token: str | None = None,
+        max_ppi: float = DEFAULT_MAX_PPI,
     ):
         """Sign a PDF with a picture, a certificate, or both (mirrors 'penyaku sign'; INPUT is never modified).
 
@@ -203,6 +208,7 @@ def build_mcp_server(handlers: ToolHandlers) -> MCPServer:
                 contact_info=contact_info,
                 pades=pades,
                 confirm_token=confirm_token,
+                max_ppi=max_ppi,
             )
         )
 

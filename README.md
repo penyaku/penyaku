@@ -62,38 +62,49 @@ Serve the Model Context Protocol on stdio until the client closes the connection
 options:
   -h, --help  show this help message and exit
 
-tools (the names mirror the CLI verbs): sign, convert, generate, preview
-  every tool argument mirrors a penyaku CLI option; results and failures are single
-  JSON documents on the tool result (stable fields, error code + message + hint).
-  human-approval gate: a visible signature needs a one-time confirmation token that
-  'preview' mints for the previewed placement (per signer; expires); 'sign' refuses
-  a visible placement without it.
-  configuration (Claude Desktop / Claude Code): run the command 'penyaku mcp',
-  transport stdio. See README.md.
+tools: sign, convert, generate, preview (the names mirror the CLI verbs; every tool
+  argument mirrors the matching penyaku CLI option, snake_case: password_file,
+  confirm_token, ...). Results and failures are single JSON documents with the same
+  fields as 'penyaku <command> --json' (plus "tool" instead of "command", and a "hint"
+  inside "error").
 
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
+human-approval gate (visible signatures):
+  1. call preview with the signer's name in 'name': the result carries
+     confirmation.confirmToken, a one-time token bound to that signer, the document
+     content, the image content and the placement (it expires; see
+     confirmation.expiresInSeconds and confirmation.binding).
+  2. show the composite to a human and get their approval.
+  3. call sign for exactly that placement, repeating 'name' and passing the token as
+     confirm_token. Without a valid token a visible sign is refused (error category
+     "confirmation": CONFIRMATION_REQUIRED, CONFIRMATION_TOKEN_INVALID,
+     CONFIRMATION_MISMATCH). --invisible signatures are not gated.
 
-exit codes:
-  0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
-  3  input missing or unreadable (document, image, certificate, key, password file)
-  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
-  1  unexpected internal error
-  130  interrupted (Ctrl-C, or Cancel on the preview page)
+configuration:
+  Claude Code:            claude mcp add penyaku -- penyaku mcp
+  Claude Desktop (JSON):  {"mcpServers": {"penyaku": {"command": "penyaku", "args": ["mcp"]}}}
+
+PENYAKU_MCP_TOKEN_TTL_SECONDS: token lifetime in seconds (default 900; values <= 0 fall
+  back to the default); at most 128 tokens are pending at once, the oldest is dropped.
+
+startup: transport stdio; the server prints nothing at startup and waits on stdin -
+  silence is normal.
+
+process exit codes (a failing tool does not exit the process):
+  0    the client closed the connection (stdin EOF)
+  130  interrupted (Ctrl-C)
+  1    unexpected internal error (reported on stderr)
+  every tool failure comes back inside the protocol as a tool result
+  {"ok": false, ..., "error": {"code", "category", "message", "hint"}}.
+
+coordinates (all commands): pages are 1-based; origin = the top-left of the page as
+  displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
+  y downwards. --x/--y is the rectangle's top-left; --width/--height extend right and
+  down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
+  stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
+
+examples:
+  printf '' | penyaku mcp
+  claude mcp add penyaku -- penyaku mcp
 ```
 
 Every tool argument mirrors a CLI option (`input`, `output`, `page`, `x`, `y`, `width`, `height`, `image`, `pkcs12`, `password_file`, `password_env`, …), every result is the same single JSON document `--json` prints — with `tool` in place of `command` — and a failure carries `code`, `category`, `message` and a `hint` that says what to do instead. The coordinate contract is the same as everywhere else. The server keeps no state beyond the gate's in-memory tokens (below) and makes no network request.
@@ -227,12 +238,10 @@ run "penyaku <command> --help" for a command's options, JSON keys and examples.
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
@@ -244,20 +253,18 @@ exit codes:
 ```console
 $ penyaku sign --help
 usage: penyaku sign [-h] [--json] [-o PATH] [--page N] [--x PT] [--y PT]
-                    [--width PT] [--height PT] [--image PATH] [--invisible]
-                    [--pkcs12 PATH] [--cert PATH] [--key PATH]
+                    [--width PT] [--height PT] [--image PATH] [--max-ppi N]
+                    [--invisible] [--pkcs12 PATH] [--cert PATH] [--key PATH]
                     [--password-file PATH] [--password-env VAR] [--name NAME]
                     [--location LOCATION] [--reason REASON]
                     [--contact-info INFO] [--pades]
                     INPUT
 
-Write a signed copy of INPUT (INPUT itself is never modified). Three ways to sign, at
-least one of them (--image may be combined with credentials):
-  1. --image PATH with the five placement options (--page --x --y --width --height, all
-     five or none): the picture is drawn on the page.
-  2. --invisible: certificate signature with nothing drawn (excludes --image and the
-     placement options).
-  3. --pkcs12 PATH, or --cert PATH together with --key PATH: certificate signature.
+Write a signed copy of INPUT (never modified). Three ways, at least one
+(--image may be combined with credentials):
+  1. --image PATH with the five placement options (all five or none): the picture is drawn.
+  2. --invisible: certificate signature with nothing drawn (excludes --image/placement).
+  3. --pkcs12 PATH, or --cert PATH with --key PATH: certificate signature.
 
 positional arguments:
   INPUT                 PDF document to sign
@@ -269,41 +276,42 @@ options:
                         ..., on failure "error": {"code", "category",
                         "message"}}
   -o PATH, --output PATH
-                        output PDF (default: <INPUT stem>.signed.pdf next to
-                        INPUT); must not be INPUT
-  --name NAME           signer name written into the signature dictionary
+                        output PDF (default: <INPUT stem>.signed.pdf; not
+                        INPUT)
+  --name NAME           signer name in the signature dictionary
   --location LOCATION   signing location
   --reason REASON       signing reason
-  --contact-info INFO   signer contact information
-  --pades               use the PAdES subfilter ETSI.CAdES.detached (default:
-                        adbe.pkcs7.detached)
+  --contact-info INFO   signer contact info
+  --pades               use the PAdES subfilter (default: adbe.pkcs7.detached)
 
 placement:
-  signature rectangle, required with --image
+  the rectangle, required with --image
 
   --page N              1-based page number
-  --x PT                left edge, points from the visible page's left
-  --y PT                top edge, points from the visible page's top
-  --width PT            rectangle width in points (> 0)
-  --height PT           rectangle height in points (> 0)
-  --image PATH          PNG (transparency supported) or JPEG drawn in the
-                        rectangle, stretched to fill it
-  --invisible           certificate signature with nothing drawn; excludes
-                        --image and the placement options
+  --x PT                left edge, points from the page's left
+  --y PT                top edge, points from the page's top
+  --width PT            rectangle width, points (> 0)
+  --height PT           rectangle height, points (> 0)
+  --image PATH          PNG (alpha supported) or JPEG drawn in the rectangle,
+                        stretched to fill
+  --max-ppi N           resampling cap in ppi (LANCZOS); 0 = never (default:
+                        600)
+  --invisible           certificate signature with nothing drawn (excludes
+                        --image/placement)
 
 credentials:
-  certificate signature: one of the two forms
+  certificate signature: one of two forms
 
-  --pkcs12 PATH         PKCS#12/PFX file with certificate and private key
-  --cert PATH           PEM certificate (leaf first, then the chain)
-  --key PATH            PEM private key, encrypted or not
+  --pkcs12 PATH         PKCS#12/PFX file: certificate and private key
+  --cert PATH           PEM certificate (leaf first, then chain)
+  --key PATH            PEM private key (encrypted or not)
 
 passphrase:
-  where the private key's passphrase comes from (mutually exclusive)
+  the key's passphrase comes from one of these (exclusive)
 
   --password-file PATH  read the passphrase from a file ("-" = stdin)
-  --password-env VAR    read the passphrase from environment variable VAR
-                        (unset or empty: PASSPHRASE_MISSING)
+  --password-env VAR    passphrase from environment variable VAR (unset or
+                        empty: PASSPHRASE_MISSING)
 
 coordinates (all commands): pages are 1-based; origin = the top-left of the page as
   displayed (CropBox first, then /Rotate); units are points (1/72 inch), x rightwards,
@@ -311,20 +319,21 @@ coordinates (all commands): pages are 1-based; origin = the top-left of the page
   down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
   stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-json (--json) keys: input, output (absolute paths), signatureKind (image or certificate),
-  visible (whether anything is drawn), page, pageCount.
+resolution of --image: ppi = pixels / (points / 72) per axis (pHYs/JFIF ignored); above 600 ppi
+  an axis is resampled to it ('resampled'; --max-ppi 0 keeps every pixel), below 72 ppi warns
+  low-resolution, aspect off >= 2 percent warns stretched (docs/adr/0011).
 
-output: the signed copy is written atomically as an incremental update; INPUT is never
-  modified and the original bytes are its prefix. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
+json (--json) keys: input, output (absolute paths), signatureKind (image/certificate), visible
+  (anything drawn?), page, pageCount, imageSizePx, imagePpi, imageWarnings (--image only).
+
+output: atomic incremental update; INPUT never modified. Encrypted PDFs: ENCRYPTED_PDF_UNSUPPORTED.
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 
@@ -413,12 +422,10 @@ json (--json) keys: input, output (absolute paths), pages (page count of the PDF
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 
@@ -512,12 +519,10 @@ json (--json) keys: text, style, seed, count, images[] (path, style, seed, width
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 
@@ -622,9 +627,9 @@ The bundled fonts are all under the **SIL Open Font License 1.1** (free for comm
 ```console
 $ penyaku preview --help
 usage: penyaku preview [-h] [--json] [-o PATH] --image PATH [--scale N]
-                       [--grid] [--ui] --page N [--x PT] [--y PT] [--width PT]
-                       [--height PT] [--host ADDR] [--port N]
-                       [--timeout SECONDS] [--no-open]
+                       [--grid] [--max-ppi N] [--ui] --page N [--x PT]
+                       [--y PT] [--width PT] [--height PT] [--host ADDR]
+                       [--port N] [--timeout SECONDS] [--no-open]
                        INPUT
 
 Show page --page of INPUT with --image in the signature rectangle, at --x/--y/--width/--height (INPUT itself is never modified).
@@ -647,6 +652,8 @@ options:
                         dpi)
   --grid                overlay a coordinate grid labelled in points and the
                         rectangle outline
+  --max-ppi N           resampling cap in ppi (LANCZOS); 0 = never (default:
+                        600)
   --ui                  interactive mode: a local web page to move the
                         signature, not a composite picture
 
@@ -680,10 +687,9 @@ coordinates (all commands): pages are 1-based; origin = the top-left of the page
   down (> 0). The rectangle must lie inside the visible page (edges fine); the image is
   stretched to fill it (aspect ratio not kept; drawn upright on rotated/cropped pages).
 
-how the composite is made (default mode): the image is stamped onto a
-  temporary copy of INPUT exactly as 'penyaku sign --image' stamps it (same rules,
-  CropBox and /Rotate applied, stretched to fill, at --scale px per point) and the PNG
-  is written atomically.
+how the composite is made (default mode): the image is stamped onto a temporary copy of INPUT
+  exactly as 'penyaku sign --image' stamps it (same rules, CropBox and /Rotate applied,
+  stretched to fill, at --scale px per point), written atomically.
 
 --ui serves a self-contained local page (no network request) and blocks until the
   position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
@@ -692,18 +698,17 @@ how the composite is made (default mode): the image is stamped onto a
   per-run URL token and refuses (403) requests without it (--no-open skips the browser).
 
 json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
-  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
+  imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid, imageSizePx,
+  imagePpi, imageWarnings (the image's pixels, ppi and warnings; same rules as sign).
 json (--json) keys, --ui: input, page, pageCount, x, y, width, height (the
   --page/--x/--y/--width/--height of sign; without --json stdout is that line).
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 

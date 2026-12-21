@@ -77,12 +77,10 @@ json (--json) keys: text, style, seed, count, images[] (path, style, seed, width
 
 exit codes:
   0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
+  2  usage error (bad options, unsupported format, placement or output conflicts, bad scale)
   3  input missing or unreadable (document, image, certificate, key, password file)
   4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
+  5  signing or preview failed (bad PDF/image, credentials, passphrase, rendering, server)
   1  unexpected internal error
   130  interrupted (Ctrl-C, or Cancel on the preview page)
 
