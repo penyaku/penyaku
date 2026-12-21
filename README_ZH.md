@@ -835,6 +835,11 @@ JSON 失败对象的 `category` 即第三列：`usage` / `input` / `conversion` 
 - **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」。
 - 转换保真度取决于本机 LibreOffice 与字体；旧版 `.doc`/`.xls`/`.ppt` 尤其如此。
 
+## 文档
+
+- **教程**（英文，命令可直接复制运行）：[docs 索引](docs/README.md) 列出全部教程——[Getting started](docs/tutorials/getting-started.md)、[Signing PDFs](docs/tutorials/signing.md)、[Converting documents](docs/tutorials/converting.md)、[Generating artwork](docs/tutorials/generating-artwork.md)、[Previewing a placement](docs/tutorials/previewing-placement.md)、[Running the MCP server](docs/tutorials/mcp-server.md)、[Scripting and CI](docs/tutorials/scripting-and-ci.md)、[Troubleshooting and FAQ](docs/tutorials/troubleshooting.md)。
+- 设计：[docs/architecture.md](docs/architecture.md) 与[决策记录](docs/adr/0010-mcp-server.md)（索引：[docs/README.md](docs/README.md)）。
+
 ## 开发与测试
 
 ```sh

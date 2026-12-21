@@ -835,6 +835,11 @@ The `category` of a JSON failure is the third column: `usage`, `input`, `convers
 - **The one exception in dependency licensing**: PyHanko's hard dependency chain brings in `certifi` (MPL-2.0, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code). This delivery keeps PyHanko and registers `certifi` as its only non-permissive item; the owner has confirmed accepting this exception (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi`. Licence texts and copyright notices: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 (known exception) and 「附录 A」 (Appendix A).
 - Conversion fidelity depends on the local LibreOffice and its fonts, especially for the legacy `.doc`/`.xls`/`.ppt` formats.
 
+## Documentation
+
+- **Tutorials** (English, copy-and-run): the [docs index](docs/README.md) lists them all — [Getting started](docs/tutorials/getting-started.md), [Signing PDFs](docs/tutorials/signing.md), [Converting documents](docs/tutorials/converting.md), [Generating artwork](docs/tutorials/generating-artwork.md), [Previewing a placement](docs/tutorials/previewing-placement.md), [Running the MCP server](docs/tutorials/mcp-server.md), [Scripting and CI](docs/tutorials/scripting-and-ci.md), [Troubleshooting and FAQ](docs/tutorials/troubleshooting.md).
+- Design: [docs/architecture.md](docs/architecture.md) and the [decision records](docs/adr/0010-mcp-server.md) (index: [docs/README.md](docs/README.md)).
+
 ## Development and testing
 
 ```sh
