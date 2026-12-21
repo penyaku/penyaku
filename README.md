@@ -356,7 +356,10 @@ styles (see --list-styles): chinese-running, chinese-freehand, english-calligrap
 output:
   PNG files with an alpha channel (transparent background unless --background is given),
   named <text-slug>-<style>-<seed>.png in --out-dir; written atomically. With --count N
-  one file per candidate, each drawn with its own seed derived from the base seed.
+  one file per candidate, each drawn with its own seed derived from the base seed. The
+  seed in a file name is that derived per-candidate seed, not the --seed value
+  (--seed 7 gives names like Alice-english-calligraphy-358550648.png); take the file
+  name from --json's images[].path (or stderr) instead of assembling it.
 
 determinism:
   the same text, style, seed, size, colours and fonts always give byte-identical PNG
@@ -554,8 +557,8 @@ how the composite is made (default mode): the image is stamped onto a
 --ui serves a self-contained local page (no network request) and blocks until the
   position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
   even with --json. The signature is draggable and resizable (aspect kept); confirm
-  applies the rule of sign. Only 127.0.0.1 is served; other --host requests are
-  refused (403) without the URL token (--no-open skips the browser).
+  applies the rule of sign. default bind 127.0.0.1; any other --host serves with a
+  per-run URL token and refuses (403) requests without it (--no-open skips the browser).
 
 json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
   imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.

@@ -91,8 +91,8 @@ how the composite is made (default mode): the image is stamped onto a
 --ui serves a self-contained local page (no network request) and blocks until the
   position is confirmed or cancelled (cancel: exit code 130); the URL goes to stderr,
   even with --json. The signature is draggable and resizable (aspect kept); confirm
-  applies the rule of sign. Only 127.0.0.1 is served; other --host requests are
-  refused (403) without the URL token (--no-open skips the browser).
+  applies the rule of sign. default bind 127.0.0.1; any other --host serves with a
+  per-run URL token and refuses (403) requests without it (--no-open skips the browser).
 
 json (--json) keys, composite mode: input, page, pageCount, output, imageWidth,
   imageHeight, pageWidth, pageHeight, x, y, width, height, scale, grid.
@@ -141,9 +141,20 @@ PENYAKU_MCP_TOKEN_TTL_SECONDS: token lifetime in seconds (default 900; values <=
   back to the default); at most 128 tokens are pending at once, the oldest is dropped.
 
 startup: transport stdio; the server prints nothing at startup and waits on stdin -
-  silence is normal. Quick check: printf '' | penyaku mcp exits 0 immediately.
+  silence is normal.
 
-""" + COORDINATE_SYSTEM_HELP + "\n" + EXIT_CODES_EPILOG
+process exit codes (a failing tool does not exit the process):
+  0    the client closed the connection (stdin EOF)
+  130  interrupted (Ctrl-C)
+  1    unexpected internal error (reported on stderr)
+  every tool failure comes back inside the protocol as a tool result
+  {"ok": false, ..., "error": {"code", "category", "message", "hint"}}.
+
+""" + COORDINATE_SYSTEM_HELP + "\n" + """\
+examples:
+  printf '' | penyaku mcp
+  claude mcp add penyaku -- penyaku mcp
+"""
 
 CONVERT_EPILOG = (
     COORDINATE_SYSTEM_HELP
@@ -171,7 +182,10 @@ styles (see --list-styles): {", ".join(style.id for style in ARTWORK_STYLES)}
 output:
   PNG files with an alpha channel (transparent background unless --background is given),
   named <text-slug>-<style>-<seed>.png in --out-dir; written atomically. With --count N
-  one file per candidate, each drawn with its own seed derived from the base seed.
+  one file per candidate, each drawn with its own seed derived from the base seed. The
+  seed in a file name is that derived per-candidate seed, not the --seed value
+  (--seed 7 gives names like Alice-english-calligraphy-358550648.png); take the file
+  name from --json's images[].path (or stderr) instead of assembling it.
 
 determinism:
   the same text, style, seed, size, colours and fonts always give byte-identical PNG
