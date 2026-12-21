@@ -4,9 +4,40 @@ English | [简体中文](README_ZH.md)
 
 > Keep both READMEs in step: whenever the command surface changes (options, help text, output, exit codes), update `README.md` and `README_ZH.md` together. `tests/gateway/cli/test_readme_consistency.py` compares the command output documented here with the real CLI.
 
-Penyaku is the command-line core of an e-signature product. It has four functions: **sign PDFs** (with a picture or with a certificate), **preview where a signature goes** (a composite picture for an agent, or a local page a person drags the signature on), **convert Office documents to PDF** and **generate artistic signature pictures**. All four commands follow the same conventions: results go to stdout, human-readable status and errors go to stderr, `--json` prints a single JSON object, and exit codes are stable. A GUI or a service only has to run `penyaku` as a black-box process. For agent hosts, `penyaku mcp` serves the same four verbs as tools of an MCP server (see [ADR 0010](docs/adr/0010-mcp-server.md)).
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) <!-- PyPI badge: add once v0.3.0 is published to PyPI -->
 
-Typical flow:
+Docs & landing page: [penyaku/penyaku-landing-page](https://github.com/penyaku/penyaku-landing-page) <!-- TODO: replace with the landing page URL once the domain is set -->
+
+**Penyaku is a local-first e-signature CLI and an MCP server for AI agents.** Sign PDFs with a picture or a certificate — the PAdES subfilter included — preview exactly where a signature will land before you commit, convert Office documents to PDF, and generate artistic signature pictures. Everything runs offline on your own machine, and a GUI or a service only has to run `penyaku` as a black-box process.
+
+## Why Penyaku
+
+- **Local-first, offline.** Documents and signature pictures never leave the machine: no account, no daemon, no network requests. The `preview --ui` page is served from `127.0.0.1` and loads nothing from outside; the only external program, LibreOffice, runs locally for `convert`.
+- **Human-in-the-loop.** An AI agent cannot push a visible signature through on its own: `preview` renders a composite picture of the exact placement, the MCP server refuses a visible placement until a person has approved that picture, and `sign` then repeats it with the one-time confirmation token (the human-approval gate).
+- **Deterministic.** `--json` prints exactly one stable JSON object per run — success or failure — exit codes and error codes are stable, and `generate` reproduces byte-identical PNG files for the same `--seed`.
+
+## Quickstart
+
+Penyaku is **not published on PyPI yet**, so there is nothing to `pip install`: run it from a source checkout of this repository (Python 3.12, managed with `uv`).
+
+```sh
+uv sync --locked
+uv run penyaku --version
+uv run penyaku generate --list-styles
+make verify
+uv build
+```
+
+The checkout is ready when `uv run penyaku --version` prints a version. The first signature picture is one command: `uv run penyaku generate "Alice" --seed 7` writes a transparent PNG into the current directory, with the style chosen automatically from the text's script.
+
+- `uv sync --locked` installs exactly what `uv.lock` pins, dev dependencies included.
+- `uv run penyaku …` runs the CLI inside that virtual environment (with the environment active, the plain `penyaku` command behaves the same).
+- `make verify` runs `uv sync --locked`, `pytest` and `uv build`: one command that checks everything. End-to-end cases that need LibreOffice, poppler or OpenSSL are skipped when the tool is missing.
+- `uv build` (also the last step of `make verify`) puts the wheel and the sdist into `dist/`.
+
+`convert` needs LibreOffice (`soffice`) installed on the machine; `sign`, `preview` and `generate` need no external program.
+
+The whole flow in five commands:
 
 ```sh
 penyaku generate "张伟" --seed 2024 --out-dir ./sig
@@ -24,30 +55,134 @@ penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 4. Stamp the picture onto the PDF at the given position.
 5. Optional: add a digital signature.
 
-- Python 3.12, managed with `uv`. PyHanko signs, pypdf reads, PDFium (pypdfium2) renders pages for `preview`, Pillow and the bundled OFL fonts render the signature pictures, LibreOffice converts.
-- Runs locally and offline with no network requests (the page of `preview --ui` is served from `127.0.0.1` and loads nothing from outside); `generate` is byte-for-byte reproducible for a given seed.
-- Licence: MIT for this project. Dependency and font licences: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+## MCP server for AI agents
 
-## Installation and verification
+For agent hosts, Penyaku is also an MCP server: `penyaku mcp` speaks the Model Context Protocol on stdio (the official `mcp` Python SDK, MIT), and the four verbs — sign, convert, generate, preview — become same-named tools, so an agent can sign PDFs, convert documents and generate artwork without any desktop (design record: [ADR 0010](docs/adr/0010-mcp-server.md)).
 
-Penyaku is **not published on PyPI yet**, so there is nothing to `pip install`: run it from a source checkout of this repository.
+```console
+$ penyaku mcp --help
+usage: penyaku mcp [-h]
 
-```sh
-uv sync --locked
-uv run penyaku --version
-uv run penyaku generate --list-styles
-make verify
-uv build
+Serve the Model Context Protocol on stdio until the client closes the connection. The tools mirror the CLI verbs and return structured JSON; signing a visible placement requires a one-time confirmation token that 'preview' mints (the human-approval gate). Point your MCP host (Claude Desktop, Claude Code, ...) at 'penyaku mcp'.
+
+options:
+  -h, --help  show this help message and exit
+
+tools (the names mirror the CLI verbs): sign, convert, generate, preview
+  every tool argument mirrors a penyaku CLI option; results and failures are single
+  JSON documents on the tool result (stable fields, error code + message + hint).
+  human-approval gate: a visible signature needs a one-time confirmation token that
+  'preview' mints for the previewed placement (per signer; expires); 'sign' refuses
+  a visible placement without it.
+  configuration (Claude Desktop / Claude Code): run the command 'penyaku mcp',
+  transport stdio. See README.md.
+
+coordinate system (the same for every tool in this product):
+  page numbers are 1-based: --page 1 is the first page.
+  the origin is the top-left corner of the page as it is displayed: the CropBox
+  is applied first, then the page /Rotate.
+  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
+  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
+  right and down and must be > 0.
+  the rectangle must lie entirely inside the visible page (touching the edge is fine).
+  the image is stretched to fill the rectangle; the aspect ratio is not kept
+  (the caller computes it).
+  on rotated or cropped pages the image is still drawn upright at the requested
+  visual position.
+
+exit codes:
+  0  success
+  2  usage error (bad option combination, unsupported format, page or placement out of range,
+     output equals the input or the signature image, invalid scale or timeout)
+  3  input missing or unreadable (document, image, certificate, key, password file)
+  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
+  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
+     passphrase problem, page rendering, preview server or timeout)
+  1  unexpected internal error
+  130  interrupted (Ctrl-C, or Cancel on the preview page)
 ```
 
-- `uv sync --locked` installs exactly what `uv.lock` pins, dev dependencies included.
-- `uv run penyaku …` runs the CLI inside that virtual environment (with the environment active, the plain `penyaku` command behaves the same).
-- `make verify` runs `uv sync --locked`, `pytest` and `uv build`: one command that checks everything. End-to-end cases that need LibreOffice, poppler or OpenSSL are skipped when the tool is missing.
-- `uv build` (also the last step of `make verify`) puts the wheel and the sdist into `dist/`.
+Every tool argument mirrors a CLI option (`input`, `output`, `page`, `x`, `y`, `width`, `height`, `image`, `pkcs12`, `password_file`, `password_env`, …), every result is the same single JSON document `--json` prints — with `tool` in place of `command` — and a failure carries `code`, `category`, `message` and a `hint` that says what to do instead. The coordinate contract is the same as everywhere else. The server keeps no state beyond the gate's in-memory tokens (below) and makes no network request.
 
-`convert` needs LibreOffice (`soffice`) installed on the machine; `sign`, `preview` and `generate` need no external program.
+A `preview` result (the composite also travels as an image content block, so a person sees it directly in the host UI):
+
+```json
+{
+  "ok": true,
+  "tool": "preview",
+  "input": "/contracts/contract.pdf",
+  "page": 1,
+  "pageCount": 3,
+  "output": "/contracts/contract.preview.png",
+  "imageWidth": 1190,
+  "imageHeight": 1684,
+  "pageWidth": 595.0,
+  "pageHeight": 842.0,
+  "x": 200.0,
+  "y": 300.0,
+  "width": 150.0,
+  "height": 50.0,
+  "scale": 2.0,
+  "grid": false,
+  "confirmation": {
+    "confirmToken": "u3Kx8sQ2pLmV_y7NwRtZ0aBcD9eF1gHi4jKl6mNo8pQr",
+    "expiresInSeconds": 900,
+    "binding": {
+      "signer": "",
+      "sourceSha256": "abd28c8914581ffede25da871e8ed085b057882393d3886cc67bc540108b9a8c",
+      "imageSha256": "28be3537e9575cb773b49152d1b0aecff3fb552c9f8c834a54f5ab37d6a6a5e1",
+      "page": 1,
+      "x": 200.0,
+      "y": 300.0,
+      "width": 150.0,
+      "height": 50.0
+    }
+  }
+}
+```
+
+### The human-approval gate
+
+Signing through MCP defaults to two steps: nothing with a visible placement signs in a single call.
+
+1. `preview` renders the composite picture and mints a one-time `confirmToken`, bound to the signer (`name`, `""` when absent), the SHA-256 of the document and of the signature picture **as previewed** (content, not path: moving a file is fine, changing it is not), and the placement. The token expires after 900 seconds; the environment variable `PENYAKU_MCP_TOKEN_TTL_SECONDS` (a number of seconds > 0) overrides the TTL, and at most 128 tokens are pending at once (the oldest is dropped).
+2. The person looks at the composite picture and approves (or not).
+3. `sign` repeats the very same arguments plus `confirm_token`. The server re-hashes the actual files at signing time and compares the whole binding: any difference — document content, picture content, placement, signer — fails with `CONFIRMATION_MISMATCH` and leaves the token valid for what was actually approved. An unknown, expired or already-used token fails with `CONFIRMATION_TOKEN_INVALID`; a missing token with `CONFIRMATION_REQUIRED`. The first sign attempt that validates consumes the token, even if the signing itself then fails. Tokens live only in the server process's memory: a server restart clears them, and nothing is written anywhere.
+
+Tokens are per signer: `sign` must repeat the `name` the token was minted for, so two parallel jobs cannot spend each other's approvals. Error JSON, with the gate's own `confirmation` category:
+
+```json
+{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
+```
+
+Invisible certificate signatures (`invisible`, nothing drawn) are **not** gated in this version: there is no placement a person could look at, and a metadata-only confirmation could be completed by the agent itself. This is a deliberate v1 scope decision; the design record and the alternatives are in [ADR 0010](docs/adr/0010-mcp-server.md).
+
+### Connecting Claude Desktop / Claude Code
+
+Penyaku is not published on PyPI yet, so the configuration points at a checkout of this repository (an absolute path):
+
+```json
+{
+  "mcpServers": {
+    "penyaku": {
+      "command": "uv",
+      "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]
+    }
+  }
+}
+```
+
+Claude Code reads the same shape; the quickest way is:
+
+```console
+$ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp
+```
+
+The passphrase of a certificate key never travels through the model: pass a file with `password_file` or an environment variable with `password_env` — the variable must be set in the `penyaku mcp` process's environment.
 
 ## Commands
+
+The rest of the command surface, one reference section per command: the top-level `penyaku` (global options and exit codes), `sign`, `convert`, `generate` and `preview`; `penyaku mcp` is described above.
 
 Every subsection first shows the complete `--help` output of the command, captured at a terminal width of 80 columns (argparse wraps its help to the terminal width), and then explains what the help text does not say.
 
@@ -642,132 +777,6 @@ penyaku sign contract.pdf --image ./sig/张伟-chinese-running-*.png \
 2. A local page for a person to place the picture; it prints `--page 3 --x 120.5 --y 240 --width 150 --height 60`.
 3. Sign with exactly the arguments that were previewed.
 
-### `penyaku mcp` — MCP server
-
-```console
-$ penyaku mcp --help
-usage: penyaku mcp [-h]
-
-Serve the Model Context Protocol on stdio until the client closes the connection. The tools mirror the CLI verbs and return structured JSON; signing a visible placement requires a one-time confirmation token that 'preview' mints (the human-approval gate). Point your MCP host (Claude Desktop, Claude Code, ...) at 'penyaku mcp'.
-
-options:
-  -h, --help  show this help message and exit
-
-tools (the names mirror the CLI verbs): sign, convert, generate, preview
-  every tool argument mirrors a penyaku CLI option; results and failures are single
-  JSON documents on the tool result (stable fields, error code + message + hint).
-  human-approval gate: a visible signature needs a one-time confirmation token that
-  'preview' mints for the previewed placement (per signer; expires); 'sign' refuses
-  a visible placement without it.
-  configuration (Claude Desktop / Claude Code): run the command 'penyaku mcp',
-  transport stdio. See README.md.
-
-coordinate system (the same for every tool in this product):
-  page numbers are 1-based: --page 1 is the first page.
-  the origin is the top-left corner of the page as it is displayed: the CropBox
-  is applied first, then the page /Rotate.
-  units are points (1 pt = 1/72 inch); x grows to the right, y grows downwards.
-  --x/--y is the top-left corner of the signature rectangle; --width/--height extend
-  right and down and must be > 0.
-  the rectangle must lie entirely inside the visible page (touching the edge is fine).
-  the image is stretched to fill the rectangle; the aspect ratio is not kept
-  (the caller computes it).
-  on rotated or cropped pages the image is still drawn upright at the requested
-  visual position.
-
-exit codes:
-  0  success
-  2  usage error (bad option combination, unsupported format, page or placement out of range,
-     output equals the input or the signature image, invalid scale or timeout)
-  3  input missing or unreadable (document, image, certificate, key, password file)
-  4  conversion failed (soffice missing, timeout, LibreOffice error, invalid PDF produced)
-  5  signing or preview failed (encrypted or corrupt PDF, invalid image, credentials or
-     passphrase problem, page rendering, preview server or timeout)
-  1  unexpected internal error
-  130  interrupted (Ctrl-C, or Cancel on the preview page)
-```
-
-`penyaku mcp` serves the Model Context Protocol on stdio (the official `mcp` Python SDK, MIT): the four CLI verbs become tools of the same name, for hosts like Claude Desktop or Claude Code. Every tool argument mirrors a CLI option (`input`, `output`, `page`, `x`, `y`, `width`, `height`, `image`, `pkcs12`, `password_file`, `password_env`, …), every result is the same single JSON document `--json` prints — with `tool` in place of `command` — and a failure carries `code`, `category`, `message` and a `hint` that says what to do instead. The coordinate contract is the same as everywhere else. The server keeps no state beyond the gate's in-memory tokens (below) and makes no network request.
-
-A `preview` result (the composite also travels as an image content block, so a person sees it directly in the host UI):
-
-```json
-{
-  "ok": true,
-  "tool": "preview",
-  "input": "/contracts/contract.pdf",
-  "page": 1,
-  "pageCount": 3,
-  "output": "/contracts/contract.preview.png",
-  "imageWidth": 1190,
-  "imageHeight": 1684,
-  "pageWidth": 595.0,
-  "pageHeight": 842.0,
-  "x": 200.0,
-  "y": 300.0,
-  "width": 150.0,
-  "height": 50.0,
-  "scale": 2.0,
-  "grid": false,
-  "confirmation": {
-    "confirmToken": "u3Kx8sQ2pLmV_y7NwRtZ0aBcD9eF1gHi4jKl6mNo8pQr",
-    "expiresInSeconds": 900,
-    "binding": {
-      "signer": "",
-      "sourceSha256": "abd28c8914581ffede25da871e8ed085b057882393d3886cc67bc540108b9a8c",
-      "imageSha256": "28be3537e9575cb773b49152d1b0aecff3fb552c9f8c834a54f5ab37d6a6a5e1",
-      "page": 1,
-      "x": 200.0,
-      "y": 300.0,
-      "width": 150.0,
-      "height": 50.0
-    }
-  }
-}
-```
-
-#### The human-approval gate
-
-Signing through MCP defaults to two steps: nothing with a visible placement signs in a single call.
-
-1. `preview` renders the composite picture and mints a one-time `confirmToken`, bound to the signer (`name`, `""` when absent), the SHA-256 of the document and of the signature picture **as previewed** (content, not path: moving a file is fine, changing it is not), and the placement. The token expires after 900 seconds; the environment variable `PENYAKU_MCP_TOKEN_TTL_SECONDS` (a number of seconds > 0) overrides the TTL, and at most 128 tokens are pending at once (the oldest is dropped).
-2. The person looks at the composite picture and approves (or not).
-3. `sign` repeats the very same arguments plus `confirm_token`. The server re-hashes the actual files at signing time and compares the whole binding: any difference — document content, picture content, placement, signer — fails with `CONFIRMATION_MISMATCH` and leaves the token valid for what was actually approved. An unknown, expired or already-used token fails with `CONFIRMATION_TOKEN_INVALID`; a missing token with `CONFIRMATION_REQUIRED`. The first sign attempt that validates consumes the token, even if the signing itself then fails. Tokens live only in the server process's memory: a server restart clears them, and nothing is written anywhere.
-
-Tokens are per signer: `sign` must repeat the `name` the token was minted for, so two parallel jobs cannot spend each other's approvals. Error JSON, with the gate's own `confirmation` category:
-
-```json
-{"ok": false, "tool": "sign", "error": {"code": "CONFIRMATION_REQUIRED", "category": "confirmation", "message": "a visible signature needs a human-approved confirmation token, and none was given", "hint": "call the 'preview' tool with exactly these arguments; show the returned composite picture to a human; then repeat this call with 'confirmToken' taken from the preview result"}}
-```
-
-Invisible certificate signatures (`invisible`, nothing drawn) are **not** gated in this version: there is no placement a person could look at, and a metadata-only confirmation could be completed by the agent itself. This is a deliberate v1 scope decision; the design record and the alternatives are in [ADR 0010](docs/adr/0010-mcp-server.md).
-
-#### Connecting Claude Desktop / Claude Code
-
-Penyaku is not published on PyPI yet, so the configuration points at a checkout of this repository (an absolute path):
-
-```json
-{
-  "mcpServers": {
-    "penyaku": {
-      "command": "uv",
-      "args": ["run", "--directory", "/absolute/path/to/this/repo", "penyaku", "mcp"]
-    }
-  }
-}
-```
-
-Claude Code reads the same shape; the quickest way is:
-
-```console
-$ claude mcp add penyaku -- uv run --directory /absolute/path/to/this/repo penyaku mcp
-```
-
-The passphrase of a certificate key never travels through the model: pass a file with `password_file` or an environment variable with `password_env` — the variable must be set in the `penyaku mcp` process's environment.
-
-## Output, JSON and exit codes
-
-### stdout and stderr
 ## Output, JSON and exit codes
 
 ### stdout and stderr
@@ -858,3 +867,20 @@ make build
 The transitive dependencies (asn1crypto, cryptography, lxml, aiohttp, …) all carry permissive licences (MIT, Apache-2.0, BSD-3-Clause, PSF-2.0, MIT-0). pypdfium2 has no dependencies of its own; its wheels for glibc Linux, macOS and Windows bundle only the PDFium binary, while its musl Linux wheels also bundle the GCC runtime libraries (GPL-3.0 with the GCC Runtime Library Exception, the standard terms for GCC-compiled programs), see [ADR 0008](docs/adr/0008-pdf-page-rendering.md). **The only non-permissive item is `certifi` (MPL-2.0)**: a mandatory transitive dependency of `pyhanko-certvalidator`, an unmodified root-certificate bundle under file-level weak copyleft, which does not extend to this project's code. This delivery keeps PyHanko and registers that exception; the owner has confirmed accepting it (2026-12-20). Should that ever change, the only ways out are a different signing library or a maintained branch without `certifi` (see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), section 「已知例外」 and 「附录 A」 for the full licence text). The complete audit table (runtime + development + fonts) is in the same file.
 
 **LibreOffice is an external process, not a dependency.** `convert` runs the LibreOffice executable installed on the user's machine as a subprocess; it is neither distributed with nor linked into Penyaku, so LibreOffice's own MPL-2.0 licence imposes no obligation on this project. The owner has confirmed having no objection to calling LibreOffice as a subprocess (2026-12-20).
+
+## FAQ
+
+**Does Penyaku need an account, a service or internet access?**
+No. It runs locally and offline, with no network requests, and there is no daemon either — every command is one process. Only `convert` needs an external program (LibreOffice, `soffice`), and the `preview --ui` page is served from `127.0.0.1` and loads nothing from outside.
+
+**Can an AI agent sign a PDF without a human?**
+Not with a visible placement: over MCP, `preview` must show a person the composite picture first, and `sign` needs the one-time confirmation token minted for exactly that previewed placement. Invisible certificate signatures (`--invisible`) are not gated in this version — a deliberate v1 scope decision (see [ADR 0010](docs/adr/0010-mcp-server.md)).
+
+**Is Penyaku on PyPI?**
+Not yet: run it from a source checkout (`uv sync --locked`, then `uv run penyaku …`); see Quickstart above.
+
+**Which formats does it handle?**
+`sign` and `preview` work on PDF; `convert` turns `.docx .xlsx .pptx .doc .xls .ppt` into PDF; signature pictures are PNG (transparency supported) or JPEG; `generate` draws 1–40 characters of text.
+
+**Is the generated signature AI handwriting synthesis?**
+No. It is a handwriting-style rendering of bundled SIL-OFL fonts plus seed-driven perturbation — the same text, style and `--seed` always give byte-identical PNG files.
