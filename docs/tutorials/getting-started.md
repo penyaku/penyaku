@@ -66,8 +66,8 @@ options:
 quick start (copy and run: artwork -> PDF -> placement check -> signed copy):
   penyaku generate "Alice" --seed 7
   penyaku convert report.docx
-  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
-  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50
+  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 650 --width 160 --height 120 --grid
+  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 650 --width 160 --height 120
   no desktop (agent workflow): penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
 
 json (--json): success {"ok": true, "command": ..., ...}; failure {"ok": false, "command": ...,
@@ -121,18 +121,28 @@ converted /tmp/penyaku-tour/report.docx -> /tmp/penyaku-tour/report.pdf (1 page)
 
 ```console
 $ uv run penyaku preview contract.pdf --image A.-Programmer-english-calligraphy-1639725926.png \
-    --page 1 --x 72 --y 720 --width 150 --height 50 --grid
+    --page 1 --x 72 --y 650 --width 150 --height 54 --grid
 /tmp/penyaku-tour/contract.preview.png
-preview of the image signature on page 1 of 3, (x=72, y=720, width=150, height=50 pt) -> /tmp/penyaku-tour/contract.preview.png
+preview of the image signature on page 1 of 3, (x=72, y=650, width=150, height=54 pt) -> /tmp/penyaku-tour/contract.preview.png
 ```
 
 Open `contract.preview.png`: the rendered page with your artwork stamped in the rectangle and a coordinate grid labelled in points. Nothing was written to `contract.pdf`.
+
+The rectangle matches this picture's aspect (600x216 px, 2.78:1), so both axes land at 288 ppi
+and no resolution warning is printed. If `imageWarnings` lists a code, act on it:
+
+- `low-resolution` — an axis is below 72 ppi: the printed line says how many pixels 72 (and 144)
+  ppi need; regenerate bigger artwork or shrink the rectangle.
+- `resampled` — an axis was above 600 ppi and was scaled down (one stderr line shows the pixel
+  change); raise `--max-ppi` (0 = never) or use a larger rectangle.
+- `stretched` — the rectangle's aspect differs from the picture's by 2% or more; the warning's
+  `--width ... --height ...` suggestion keeps the picture's aspect (no distortion).
 
 **4. Sign** ([details](signing.md)):
 
 ```console
 $ uv run penyaku sign contract.pdf --image A.-Programmer-english-calligraphy-1639725926.png \
-    --page 1 --x 72 --y 720 --width 150 --height 50
+    --page 1 --x 72 --y 650 --width 150 --height 54
 /tmp/penyaku-tour/contract.signed.pdf
 image signature on page 1 of 3, 3 pages -> /tmp/penyaku-tour/contract.signed.pdf
 ```

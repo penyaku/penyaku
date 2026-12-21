@@ -227,8 +227,8 @@ options:
 quick start (copy and run: artwork -> PDF -> placement check -> signed copy):
   penyaku generate "Alice" --seed 7
   penyaku convert report.docx
-  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50 --grid
-  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 720 --width 150 --height 50
+  penyaku preview report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 650 --width 160 --height 120 --grid
+  penyaku sign report.pdf --image Alice-english-calligraphy-*.png --page 1 --x 72 --y 650 --width 160 --height 120
   no desktop (agent workflow): penyaku preview report.pdf --image sig.png --page 1 --ui --no-open --timeout 600 --json
 
 json (--json): success {"ok": true, "command": ..., ...}; failure {"ok": false, "command": ...,
