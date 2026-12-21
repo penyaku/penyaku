@@ -6,7 +6,7 @@ English | [简体中文](README_ZH.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) <!-- PyPI badge: add once v0.3.0 is published to PyPI -->
 
-Docs & landing page: [penyaku/penyaku-landing-page](https://github.com/penyaku/penyaku-landing-page) <!-- TODO: replace with the landing page URL once the domain is set -->
+Docs & landing page: https://www.penyaku.com/
 
 **Penyaku is a local-first e-signature CLI and an MCP server for AI agents.** Sign PDFs with a picture or a certificate — the PAdES subfilter included — preview exactly where a signature will land before you commit, convert Office documents to PDF, and generate artistic signature pictures. Everything runs offline on your own machine, and a GUI or a service only has to run `penyaku` as a black-box process.
 

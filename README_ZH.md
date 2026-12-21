@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) <!-- PyPI badge：等 v0.3.0 发到 PyPI 后再加 -->
 
-文档与落地页：[penyaku/penyaku-landing-page](https://github.com/penyaku/penyaku-landing-page) <!-- TODO: 域名确定后替换为落地页 URL -->
+文档与落地页：https://www.penyaku.com/
 
 **Penyaku 是 local-first 的电子签名 CLI，也是面向 AI Agent 的 MCP server。** 用图片或证书签署 PDF（含 PAdES 子过滤选项），签署前精确预览签名落点，Office 转 PDF，生成艺术签名图。全部离线运行在自己机器上，GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
 
