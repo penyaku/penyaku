@@ -21,7 +21,7 @@ def test_help_and_version(run_cli):
         assert "exit codes" in help_result.stdout
     version = run_cli("--version")
     assert version.exit_code == 0
-    assert version.stdout == "penyaku 0.3.0\n"
+    assert version.stdout == "penyaku 0.4.0\n"
 
 
 def test_sign_help_documents_the_coordinate_contract(run_cli):

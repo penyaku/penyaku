@@ -197,7 +197,7 @@ $ claude mcp add penyaku -- uvx penyaku mcp
 
 ```console
 $ penyaku --version
-penyaku 0.3.0
+penyaku 0.4.0
 ```
 
 ```console

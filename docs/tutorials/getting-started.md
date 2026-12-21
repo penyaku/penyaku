@@ -32,7 +32,7 @@ Verify:
 
 ```console
 $ uv run penyaku --version
-penyaku 0.3.0
+penyaku 0.4.0
 ```
 
 ## Step 2 — learn the top-level help

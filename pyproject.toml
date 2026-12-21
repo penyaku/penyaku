@@ -1,6 +1,6 @@
 [project]
 name = "penyaku"
-version = "0.3.0"
+version = "0.4.0"
 description = "Penyaku: sign PDFs (image or certificate), preview a signature placement, convert Office documents to PDF, generate signature artwork"
 readme = "README.md"
 requires-python = ">=3.12"

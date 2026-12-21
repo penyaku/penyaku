@@ -1,6 +1,6 @@
 # Penyaku documentation
 
-Start here if you are new; everything below is written against the current `feat/mcp-server` tree (v0.3.0, unreleased).
+Start here if you are new; everything below is written against `main` (v0.4.0).
 
 ## Tutorials (read in this order)
 
