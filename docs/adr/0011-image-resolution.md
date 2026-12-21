@@ -27,8 +27,8 @@ default box, MCP sign/preview), all fed by one preparation step:
 1. **Resampling cap (default 600 ppi).** When either axis exceeds the cap, the
    image is resampled down (LANCZOS, alpha preserved) by one factor that lands
    the larger axis exactly on the cap — the aspect ratio is kept, pixel counts
-   round half up. `--max-ppi 0` disables resampling entirely; the value is
-   capped at 600 ppi from above as well. A resampled image reports
+   round half up. `--max-ppi 0` disables resampling entirely; an explicit
+   `--max-ppi` above 600 is honoured as given. A resampled image reports
    `resampled` and prints one stderr line (original -> embedded pixels).
 2. **Low-resolution warning (72 ppi).** Any axis below 72 ppi prints one
    stderr warning with the current pixels, the rectangle, both ppi values, the

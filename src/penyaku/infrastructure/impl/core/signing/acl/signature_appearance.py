@@ -89,16 +89,17 @@ def prepare_signature_image(
     original = image.size
     warnings: list[str] = []
     if max_ppi.enabled:
-        limit = min(max_ppi.value, MAX_PPI)
         # Scale both axes by one factor so the largest axis lands exactly on the cap: the
         # aspect ratio is kept (the smallest acceptable pixel size on the other axis).
         axis_ppi = effective_ppi(original, rectangle_pt)
-        factor = max(axis_ppi) / limit
+        factor = max(axis_ppi) / max_ppi.value
         if factor > 1.0:
             target = (round(original[0] / factor), round(original[1] / factor))
-            resampled = image.resize(target, Image.Resampling.LANCZOS)
             if image.mode == "P":
-                resampled = resampled.convert("RGBA")
+                # Pillow resizes a palette image with NEAREST (LANCZOS silently downgraded);
+                # converting to RGBA first keeps the smooth resampling and the alpha.
+                image = image.convert("RGBA")
+            resampled = image.resize(target, Image.Resampling.LANCZOS)
             resampled.format = image.format
             image = resampled
             warnings.append("resampled")

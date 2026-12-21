@@ -100,6 +100,27 @@ def test_prepare_of_a_paletted_image_keeps_decoding_metadata_irrelevant():
     assert "resampled" in prepared.report.warnings
 
 
+@pytest.mark.parametrize("transparency", [255, bytes(range(256))])
+def test_prepare_of_a_paletted_image_resamples_like_rgba(transparency):
+    """Pillow would resize a palette image with NEAREST; RGBA first keeps LANCZOS quality."""
+    image = Image.new("P", (6000, 2000))
+    image.putdata(list(range(6000 * 2000)))
+    image.info["transparency"] = transparency
+    prepared = _prepare(image, RECT_200x100, MaxPpi(600))
+    assert prepared.image.mode == "RGBA"
+    # smooth alpha: the resampled image has many alpha values, NEAREST would keep one per block
+    assert len(prepared.image.getchannel("A").getcolors()) > 2
+    assert prepared.image.size == (1667, 556)
+
+
+def test_prepare_honours_an_explicit_max_ppi_above_the_default_cap():
+    image = Image.new("RGB", (6000, 2000), (0, 200, 0))
+    prepared = _prepare(image, RECT_200x100, MaxPpi(1200))
+    # one factor scales the larger axis (2160 ppi) to 1200: (3333, 1111)
+    assert prepared.image.size == (3333, 1111)
+    assert "resampled" in prepared.report.warnings
+
+
 def _prepare(image, rectangle, max_ppi):
     from penyaku.infrastructure.impl.core.signing.acl.signature_appearance import prepare_signature_image
 

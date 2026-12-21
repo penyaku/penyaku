@@ -92,8 +92,8 @@ class PdfPageRendererClient(Protocol):
         """
         ...
 
-    def embedded_image_size(self, request: SignatureRequest) -> tuple[int, int]:
-        """The pixels the stamp embedded for ``request`` (after any oversampling resample).
+    def embedded_image_resolution(self, request: SignatureRequest) -> PreparedImageResolution:
+        """The pixels the stamp embedded for ``request``, with their resolution report.
 
         Raises ``InvalidSignatureImageError``/``InputNotFoundError``/``InputUnreadableError``.
         """

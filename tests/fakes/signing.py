@@ -98,12 +98,11 @@ class FakePdfPageRendererClient:
             raise self.error
         return self.image_size
 
-    def embedded_image_size(self, request: SignatureRequest) -> tuple[int, int]:
-        """The fake stamps nothing; the prepared size equals the given one."""
-        prepared = FakeSignatureImagePreparerClient(self.image_size).prepare(
+    def embedded_image_resolution(self, request: SignatureRequest) -> PreparedImageResolution:
+        """The fake stamps nothing; the prepared report equals the given one."""
+        return FakeSignatureImagePreparerClient(self.image_size).prepare(
             request.image, (request.placement.width, request.placement.height), request.max_ppi
         )
-        return prepared.resolution.size_px
 
     def render_page(self, pdf_path: Path, page: int, scale: RenderScale) -> PageImage:
         self.rendered.append((pdf_path, page, scale))
