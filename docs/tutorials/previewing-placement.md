@@ -209,6 +209,7 @@ http://127.0.0.1:39145/
 $ uv run penyaku preview contract.pdf --image A.-Programmer-english-calligraphy-1639725926.png \
     --page 1 --ui --no-open --timeout 20 --host 0.0.0.0 --port 47911
 http://localhost:47911/?token=zz4uLILYJ_pu4QPBxe9w2EcyP90SSxCY
+remote access: replace the host part of this URL with an address that reaches this machine; the token is what protects the page
 ```
 
 Real HTTP behaviour of that run (token from the printed URL):

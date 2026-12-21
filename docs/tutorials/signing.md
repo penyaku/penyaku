@@ -209,16 +209,20 @@ $ printf 'test-only-passphrase\n' | uv run penyaku sign contract.pdf --cert sign
 certificate signature (invisible), 3 pages -> /tmp/penyaku-tour/signed-stdin.pdf
 ```
 
-2. **`--password-env VAR`** — read it from environment variable `VAR`; unset or empty fails with `PASSPHRASE_MISSING` (exit 5), even if the key itself is unencrypted:
+2. **`--password-env VAR`** — read it from environment variable `VAR`. An unset or empty variable contributes nothing: an unencrypted key signs without a passphrase, an encrypted one fails with `PASSPHRASE_MISSING` (exit 5) — handy for unencrypted PEM keys that work with or without the variable:
 
 ```console
-$ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a-enc.key.pem --password-env TUT_PASS -o out.pdf
-penyaku sign: error: environment variable TUT_PASS is not set or empty (--password-env); set it or use --password-file
+$ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a.key.pem --password-env TUT_PASS -o out.pdf
+/tmp/penyaku-tour/out.pdf
+certificate signature (invisible), 3 pages -> /tmp/penyaku-tour/out.pdf
 
 $ TUT_PASS=test-only-passphrase uv run penyaku sign contract.pdf --cert signer-a.crt.pem \
     --key signer-a-enc.key.pem --password-env TUT_PASS -o signed-cert-env.pdf
 /tmp/penyaku-tour/signed-cert-env.pdf
 certificate signature (invisible), 3 pages -> /tmp/penyaku-tour/signed-cert-env.pdf
+
+$ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a-enc.key.pem --password-env TUT_PASS -o out2.pdf
+penyaku sign: error: the private key needs a passphrase but stdin is not an interactive terminal; provide the passphrase through a password file or an environment variable instead
 ```
 
 3. **Terminal prompt** — give neither option and, if the key needs a passphrase and stdin is an interactive terminal, Penyaku prompts with `getpass` (the prompt goes to stderr, the input is not echoed). Without a terminal it fails instead of hanging:
@@ -233,8 +237,9 @@ A wrong passphrase fails cleanly (exit 5):
 ```console
 $ printf 'wrong-password\n' > badpass.txt
 $ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a-enc.key.pem --password-file badpass.txt -o out.pdf
-penyaku sign: error: wrong passphrase for private key (or the key is unreadable): /tmp/penyaku-tour/signer-a-enc.key.pem
+penyaku sign: error: wrong passphrase for private key: /tmp/penyaku-tour/signer-a-enc.key.pem
 ```
+(A file that holds no readable key at all says so instead: "private key file contains no readable PEM key: …".)
 
 ## PAdES
 

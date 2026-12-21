@@ -7,7 +7,6 @@ import io
 import pytest
 
 from penyaku.domain.common.errors import InputNotFoundError, InputUnreadableError
-from penyaku.domain.signing.errors import PassphraseRequiredError
 from penyaku.domain.signing.model.credentials import SecretPassphrase
 from penyaku.gateway.cli.parser import CliUsageError
 from penyaku.gateway.cli.passphrase import resolve_passphrase
@@ -37,11 +36,10 @@ def test_password_env_reads_the_variable():
 
 
 @pytest.mark.parametrize("environment", [{}, {"PENYAKU_PW": ""}])
-def test_password_env_unset_or_empty_is_a_missing_passphrase(environment):
-    with pytest.raises(PassphraseRequiredError) as excinfo:
-        resolve_passphrase(None, "PENYAKU_PW", environ=environment)
-    assert excinfo.value.code == "PASSPHRASE_MISSING"
-    assert "PENYAKU_PW is not set or empty" in str(excinfo.value)
+def test_password_env_unset_or_empty_is_ignored(environment):
+    # the source contributes nothing; an encrypted key fails later with
+    # PASSPHRASE_MISSING, an unencrypted one signs without a passphrase.
+    assert resolve_passphrase(None, "PENYAKU_PW", environ=environment) is None
 
 
 def test_no_source_means_no_passphrase():

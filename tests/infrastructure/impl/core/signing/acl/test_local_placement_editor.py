@@ -224,9 +224,10 @@ def test_loopback_bind_refuses_requests_that_name_another_host(start_editor):
 
 
 def test_non_loopback_bind_requires_the_per_run_token(start_editor):
-    running, http, printed, _ = start_editor(host="0.0.0.0")
+    running, http, printed, stderr = start_editor(host="0.0.0.0")
     # The URL shows localhost for an unspecified address and carries the token.
     assert printed.startswith("http://localhost:")
+    assert "replace the host part" in stderr.text()  # the remote-access hint follows the URL
     address, token = printed.split("?token=")
     assert len(token) >= 24
     assert get(http, address)[0] == 403
@@ -276,7 +277,7 @@ def test_a_browser_that_cannot_be_launched_is_not_an_error(start_editor, monkeyp
     running, http, url, stderr = start_editor(open_browser=True)
     assert post(http, url + "confirm", {"x": 3, "y": 4, "width": 30, "height": 40})[0] == 200
     assert running.finish()["placement"] == SignaturePlacement(2, 3, 4, 30, 40)
-    assert stderr.text() == url + "\n"  # the URL and nothing else
+    assert stderr.text() == url + "\n"  # the URL and nothing else (loopback: no hint)
 
 
 def test_url_uses_brackets_for_the_ipv6_loopback(start_editor):

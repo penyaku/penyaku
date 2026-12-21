@@ -19,11 +19,12 @@ $ printf 'test-only-passphrase\n' > pass.txt
 $ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a-enc.key.pem --password-file pass.txt -o out.pdf
 ```
 
-Note: naming an unset or empty variable with `--password-env` fails immediately with the same exit code, even if the key is unencrypted:
+Note: an unset or empty `--password-env` variable contributes nothing. An unencrypted key signs without it (the option is only a source, not a requirement):
 
 ```console
 $ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a.key.pem --password-env NOT_SET -o out.pdf
-penyaku sign: error: environment variable NOT_SET is not set or empty (--password-env); set it or use --password-file
+/tmp/penyaku-tour/out.pdf
+certificate signature (invisible), 3 pages -> /tmp/penyaku-tour/out.pdf
 ```
 
 ### `CREDENTIALS_ERROR` — wrong passphrase (exit 5)
@@ -31,11 +32,11 @@ penyaku sign: error: environment variable NOT_SET is not set or empty (--passwor
 ```console
 $ printf 'wrong-password\n' > badpass.txt
 $ uv run penyaku sign contract.pdf --cert signer-a.crt.pem --key signer-a-enc.key.pem --password-file badpass.txt --json
-{"ok": false, "command": "sign", "error": {"code": "CREDENTIALS_ERROR", "category": "signing", "message": "wrong passphrase for private key (or the key is unreadable): /tmp/penyaku-tour/signer-a-enc.key.pem"}}
+{"ok": false, "command": "sign", "error": {"code": "CREDENTIALS_ERROR", "category": "signing", "message": "wrong passphrase for private key: /tmp/penyaku-tour/signer-a-enc.key.pem"}}
 ```
 
-**Cause**: the passphrase does not decrypt the key, or the key file is unreadable/corrupt.
-**Next**: check the passphrase file (`cat pass.txt` — exactly one line), the file path, and that `--cert`/`--key` point at the matching pair; with PKCS#12, check the `.p12` password.
+**Cause**: the passphrase does not decrypt the key.
+**Next**: check the passphrase file (`cat pass.txt` — exactly one line), the file path, and that `--cert`/`--key` point at the matching pair; with PKCS#12 the same code reports `wrong passphrase for PKCS#12 file: …`. A file that holds no readable key at all is a different message: `private key file contains no readable PEM key: …`.
 
 ### `ENCRYPTED_PDF_UNSUPPORTED` — the document itself is encrypted (exit 5)
 

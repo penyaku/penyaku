@@ -61,8 +61,12 @@ class CertificateLoader:
                 raise PassphraseRequiredError(
                     f"PKCS#12 file is protected by a passphrase: {path}"
                 ) from None
+            if _is_password_rejection(error):
+                raise CertificateCredentialsError(
+                    f"wrong passphrase for PKCS#12 file: {path}"
+                ) from None
             raise CertificateCredentialsError(
-                f"wrong passphrase for PKCS#12 file (or the file is unreadable): {path}"
+                f"PKCS#12 file could not be decoded: {path}"
             ) from None
         try:
             return SimpleSigner.load_pkcs12_data(
@@ -137,8 +141,12 @@ def _load_private_key(
             raise CertificateCredentialsError(
                 f"private key file contains no readable PEM key: {path}"
             ) from None
+        if _loads_without_password(data):
+            raise CertificateCredentialsError(
+                f"wrong passphrase for private key: {path}"
+            ) from None
         raise CertificateCredentialsError(
-            f"wrong passphrase for private key (or the key is unreadable): {path}"
+            f"private key file contains no readable PEM key: {path}"
         ) from None
     return key, password
 
@@ -150,6 +158,29 @@ def _read_unencrypted_key(data: bytes, path: Path):
         raise CertificateCredentialsError(
             f"private key file contains no readable PEM key: {path}"
         ) from None
+
+
+def _is_password_rejection(error: ValueError) -> bool:
+    """cryptography names the password in its error when the archive is fine."""
+    return "password" in str(error).lower()
+
+
+def _loads_without_password(data: bytes) -> bool:
+    """Whether the bytes hold a readable key that is encrypted.
+
+    Distinguishes "wrong passphrase for an encrypted key" from "the file does
+    not contain a readable key at all" for the error message: loading without
+    a password raises ``TypeError`` exactly for a readable encrypted key, and
+    ``ValueError`` for anything that is no PEM key.
+    """
+    try:
+        serialization.load_pem_private_key(data, password=None)
+    except TypeError:
+        return True
+    except ValueError:
+        return False
+    # readable and unencrypted: the first load had failed for another reason.
+    return False
 
 
 def _belongs_to(certificate: x509.Certificate, key) -> bool:

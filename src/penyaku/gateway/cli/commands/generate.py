@@ -28,6 +28,7 @@ from penyaku.domain.artwork.model.artwork_text import ArtworkText
 from penyaku.domain.artwork.model.signature_artwork_request import (
     SignatureArtworkRequest,
 )
+from penyaku.domain.common.errors import OutputUnwritableError
 from penyaku.gateway.cli.parser import CliUsageError
 
 
@@ -39,6 +40,11 @@ def run_generate(
         return GenerateSignatureArtwork.list_styles()
     if args.text is None:
         raise CliUsageError("TEXT is required unless --list-styles is given")
+    out_dir = _absolute(args.out_dir)
+    if not out_dir.is_dir():
+        raise OutputUnwritableError(
+            f"output directory {out_dir} does not exist; create it first, e.g. mkdir -p {out_dir}"
+        )
 
     text = ArtworkText.from_user_input(args.text)
     request = SignatureArtworkRequest(
@@ -52,7 +58,7 @@ def run_generate(
         font_paths=tuple(_absolute(path) for path in args.font or ()),
     )
     return build_generate_signature_artwork().generate(
-        GenerateSignatureArtworkParam(request=request, output_directory=_absolute(args.out_dir))
+        GenerateSignatureArtworkParam(request=request, output_directory=out_dir)
     )
 
 
