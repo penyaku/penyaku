@@ -17,6 +17,7 @@ from penyaku.gateway.cli.parser import CliUsageError
 from tests.conftest import CliResult
 
 ROOT = Path(__file__).resolve().parents[3]
+GITHUB_BASE = "https://github.com/penyaku/penyaku/blob/main/"
 READMES = (ROOT / "README.md", ROOT / "README_ZH.md")
 README_NAMES = {path.name for path in READMES}
 
@@ -34,8 +35,8 @@ DOCUMENTED = {
 CAPTURE_ENVIRONMENT = {"COLUMNS": "80", "PYTHONUTF8": "1"}
 
 LANGUAGE_SWITCH = {
-    ROOT / "README.md": "English | [简体中文](README_ZH.md)",
-    ROOT / "README_ZH.md": "[English](README.md) | 简体中文",
+    ROOT / "README.md": "English | [简体中文](https://github.com/penyaku/penyaku/blob/main/README_ZH.md)",
+    ROOT / "README_ZH.md": "[English](https://github.com/penyaku/penyaku/blob/main/README.md) | 简体中文",
 }
 MAINTENANCE_NOTE = {
     ROOT / "README.md": "update `README.md` and `README_ZH.md` together",
@@ -156,8 +157,10 @@ def test_style_table_lists_the_bundled_styles_and_their_samples() -> None:
                 assert expected in row.group(1), f"{readme.name}: the row of {style.id} does not mention {expected}"
             for language in ("zh", "en"):
                 sample = f"docs/examples/signatures/{style.id}-{language}.png"
-                linked = f"]({sample})" in row.group(1) and (ROOT / sample).is_file()
-                assert linked, f"{readme.name}: the row of {style.id} does not link the existing sample {sample}"
+                # the READMEs link the sample with the absolute GitHub URL (the
+                # relative form breaks on the PyPI page)
+                linked = f"]({sample})" in row.group(1) or f"]({GITHUB_BASE}{sample})" in row.group(1)
+                assert linked and (ROOT / sample).is_file(), f"{readme.name}: the row of {style.id} does not link the existing sample {sample}"
 
 
 def test_chinese_readme_mirrors_the_english_one() -> None:
@@ -168,13 +171,22 @@ def test_chinese_readme_mirrors_the_english_one() -> None:
     assert english_blocks == chinese_blocks, "the code blocks differ"
     assert re.findall(r"^(#+) ", english_prose, re.MULTILINE) == re.findall(r"^(#+) ", chinese_prose, re.MULTILINE), "the heading structure differs"
     assert _vocabulary(english_prose) == _vocabulary(chinese_prose), "an option, error code or JSON field is named in one README only"
-    assert _links(english) - README_NAMES == _links(chinese) - README_NAMES, "the links differ"
+    # the language switch points at the other README (by name or GitHub URL)
+    mirror_links = README_NAMES | {f"{GITHUB_BASE}{name}" for name in README_NAMES}
+    assert _links(english) - mirror_links == _links(chinese) - mirror_links, "the links differ"
 
 
 @pytest.mark.parametrize("readme", READMES, ids=[path.name for path in READMES])
 def test_relative_links_resolve(readme: Path) -> None:
     for target in _links(readme.read_text(encoding="utf-8")):
         assert "://" in target or (ROOT / target).exists(), f"{readme.name}: dead link {target}"
+
+
+def test_links_that_break_on_the_pypi_page_are_absolute_github_urls() -> None:
+    for readme in READMES:
+        for target in _links(readme.read_text(encoding="utf-8")):
+            if target.startswith(("docs/", "src/", "tests/", "README")) or target == "THIRD_PARTY_LICENSES.md":
+                assert target.startswith(GITHUB_BASE), f"{readme.name}: {target} would break on the PyPI page"
 
 
 def test_readmes_link_to_each_other_and_ask_for_joint_maintenance() -> None:

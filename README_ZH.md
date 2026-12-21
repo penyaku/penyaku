@@ -1,6 +1,6 @@
 # Penyaku
 
-[English](README.md) | 简体中文
+[English](https://github.com/penyaku/penyaku/blob/main/README.md) | 简体中文
 
 > 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
 
@@ -26,7 +26,7 @@ penyaku sign contract.pdf --pkcs12 signer.p12 --password-file pw.txt
 
 - Python 3.12，`uv` 管理。PyHanko 签署，pypdf 读取，PDFium（pypdfium2）为 `preview` 栅格化页面，Pillow + 随包 OFL 字体渲染签名图，LibreOffice 转换。
 - 纯本地离线运行，无网络请求（`preview --ui` 的页面只由 `127.0.0.1` 提供，不从外部加载任何东西）；`generate` 对同一 seed 字节级可复现。
-- 许可：MIT（本项目）。依赖与字体许可见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+- 许可：MIT（本项目）。依赖与字体许可见 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md)。
 
 ## 安装与验证
 
@@ -423,18 +423,18 @@ penyaku sign contract.pdf --image "./sig/张伟-chinese-running-1515668215.png" 
 
 | id | 中文名 | 分类 | 适用文本 | 字体 | 样例（seed 2024） |
 |---|---|---|---|---|---|
-| `chinese-running` | 中文行书手写 | handwriting | 中文为主，兼容拉丁/数字 | Zhi Mang Xing + Dancing Script | [zh](docs/examples/signatures/chinese-running-zh.png) · [en](docs/examples/signatures/chinese-running-en.png) |
-| `chinese-freehand` | 中文随性手写 | handwriting | 中文为主，兼容拉丁/数字 | Long Cang + Caveat | [zh](docs/examples/signatures/chinese-freehand-zh.png) · [en](docs/examples/signatures/chinese-freehand-en.png) |
-| `english-calligraphy` | 英文花体 | calligraphy | 拉丁/数字为主，兼容中文 | Zhi Mang Xing + Great Vibes | [zh](docs/examples/signatures/english-calligraphy-zh.png) · [en](docs/examples/signatures/english-calligraphy-en.png) |
-| `english-cursive` | 英文连笔手写 | handwriting | 拉丁/数字为主，兼容中文 | Long Cang + Dancing Script | [zh](docs/examples/signatures/english-cursive-zh.png) · [en](docs/examples/signatures/english-cursive-en.png) |
-| `business-clean` | 简约商务 | business | 中英皆可 | ZCOOL XiaoWei | [zh](docs/examples/signatures/business-clean-zh.png) · [en](docs/examples/signatures/business-clean-en.png) |
-| `casual-scrawl` | 随性潦草 | casual | 中英皆可 | Long Cang + Caveat | [zh](docs/examples/signatures/casual-scrawl-zh.png) · [en](docs/examples/signatures/casual-scrawl-en.png) |
+| `chinese-running` | 中文行书手写 | handwriting | 中文为主，兼容拉丁/数字 | Zhi Mang Xing + Dancing Script | [zh](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/chinese-running-zh.png) · [en](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/chinese-running-en.png) |
+| `chinese-freehand` | 中文随性手写 | handwriting | 中文为主，兼容拉丁/数字 | Long Cang + Caveat | [zh](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/chinese-freehand-zh.png) · [en](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/chinese-freehand-en.png) |
+| `english-calligraphy` | 英文花体 | calligraphy | 拉丁/数字为主，兼容中文 | Zhi Mang Xing + Great Vibes | [zh](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/english-calligraphy-zh.png) · [en](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/english-calligraphy-en.png) |
+| `english-cursive` | 英文连笔手写 | handwriting | 拉丁/数字为主，兼容中文 | Long Cang + Dancing Script | [zh](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/english-cursive-zh.png) · [en](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/english-cursive-en.png) |
+| `business-clean` | 简约商务 | business | 中英皆可 | ZCOOL XiaoWei | [zh](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/business-clean-zh.png) · [en](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/business-clean-en.png) |
+| `casual-scrawl` | 随性潦草 | casual | 中英皆可 | Long Cang + Caveat | [zh](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/casual-scrawl-zh.png) · [en](https://github.com/penyaku/penyaku/blob/main/docs/examples/signatures/casual-scrawl-en.png) |
 
 每个风格有自己的扰动参数（整体倾斜 0–16°、全局旋转 ±1.5–6°、逐字旋转 ±1.2–12°、基线波浪与抖动、字距压缩/重叠、逐字大小与墨色浓度变化、模拟笔压的双笔描画、花体/连笔的连接笔锋），全部由 seed 驱动：同风格不同 seed 肉眼可辨，`business-clean` 变化克制但可感知。样例图由 `penyaku generate "<text>" --style <id> --seed 2024` 生成，文本为 `张伟`（`-zh`）与 `Zhang San`（`-en`）；`tests/e2e/test_examples.py` 校验可逐字节复现。
 
 #### 字体授权
 
-随包字体全部是 **SIL Open Font License 1.1**（可商用），原样来自 Google Fonts。文件与 `OFL.txt` 在 `src/penyaku/assets/fonts/`，总体积约 16.5 MB。字体名、文件、来源 URL、许可证、版权声明逐个登记在 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) §3。三个中文字体各自覆盖全部 GB2312 汉字（6763 字）+ ASCII + 常用中文标点。
+随包字体全部是 **SIL Open Font License 1.1**（可商用），原样来自 Google Fonts。文件与 `OFL.txt` 在 `src/penyaku/assets/fonts/`，总体积约 16.5 MB。字体名、文件、来源 URL、许可证、版权声明逐个登记在 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md) §3。三个中文字体各自覆盖全部 GB2312 汉字（6763 字）+ ASCII + 常用中文标点。
 
 #### 文本校验与缺字回退
 
@@ -668,7 +668,7 @@ JSON 失败对象的 `category` 即第三列：`usage` / `input` / `conversion` 
 - `preview` 只预览图片签名；证书签名的外观就是 `--image` 给的图片，落点方式相同，因此没有单独的预览。
 - 图片按矩形拉伸，不保持纵横比；可见证书签署必须提供图片（没有默认签名外观）。
 - 签名图是字体 + 扰动的手写风格渲染，不是笔迹合成/AI 生成；每个候选只有一行文字。
-- **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」。
+- **依赖许可唯一例外**：PyHanko 的硬依赖链带入了 `certifi`（MPL-2.0，未修改的根证书包，文件级弱 copyleft，不传染本项目代码）。本交付保留 PyHanko 并把它登记为唯一非宽松许可项，owner 已确认接受该例外（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）。许可证全文与版权声明见 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」。
 - 转换保真度取决于本机 LibreOffice 与字体；旧版 `.doc`/`.xls`/`.ppt` 尤其如此。
 
 ## 开发与测试
@@ -685,9 +685,9 @@ make build
 - `make fixtures`：重新生成 `tests/fixtures`（需要 `soffice`）。
 - `make build`：wheel + sdist 到 `dist/`。
 
-- 分层与限界上下文见 [docs/architecture.md](docs/architecture.md)。决策记录在 [docs/adr/](docs/adr/)：[0001 语言与技术栈](docs/adr/0001-language-and-stack.md)、[0002 PDF 签署库](docs/adr/0002-pdf-signing-library.md)、[0003 LibreOffice 转换适配器](docs/adr/0003-libreoffice-conversion-adapter.md)、[0004 坐标系](docs/adr/0004-coordinate-system.md)、[0005 依赖许可](docs/adr/0005-dependency-licenses.md)、[0006 签名图生成](docs/adr/0006-signature-artwork-generation.md)、[0007 随包字体与许可](docs/adr/0007-fonts-and-licenses.md)、[0008 PDF 页面渲染](docs/adr/0008-pdf-page-rendering.md)。
+- 分层与限界上下文见 [docs/architecture.md](https://github.com/penyaku/penyaku/blob/main/docs/architecture.md)。决策记录在 [docs/adr/](https://github.com/penyaku/penyaku/blob/main/docs/adr/)：[0001 语言与技术栈](https://github.com/penyaku/penyaku/blob/main/docs/adr/0001-language-and-stack.md)、[0002 PDF 签署库](https://github.com/penyaku/penyaku/blob/main/docs/adr/0002-pdf-signing-library.md)、[0003 LibreOffice 转换适配器](https://github.com/penyaku/penyaku/blob/main/docs/adr/0003-libreoffice-conversion-adapter.md)、[0004 坐标系](https://github.com/penyaku/penyaku/blob/main/docs/adr/0004-coordinate-system.md)、[0005 依赖许可](https://github.com/penyaku/penyaku/blob/main/docs/adr/0005-dependency-licenses.md)、[0006 签名图生成](https://github.com/penyaku/penyaku/blob/main/docs/adr/0006-signature-artwork-generation.md)、[0007 随包字体与许可](https://github.com/penyaku/penyaku/blob/main/docs/adr/0007-fonts-and-licenses.md)、[0008 PDF 页面渲染](https://github.com/penyaku/penyaku/blob/main/docs/adr/0008-pdf-page-rendering.md)。
 - 测试在根目录 `tests/`，目录镜像 `src/penyaku`；`tests/fakes/` 是按规范分类的测试替身（Fake / Spy / Stub）；`tests/e2e/` 通过子进程跑真实 CLI、PyHanko、PDFium、LibreOffice，并用 poppler（`pdfsig`/`pdfinfo`/`pdftotext`/`pdftoppm`/`pdfimages`）与 `openssl cms -verify` 做独立校验。缺少平台工具时对应用例 skip，本机全部真实执行。
-- 夹具说明见 [tests/fixtures/README.md](tests/fixtures/README.md)（所有证书/口令均为 TEST ONLY）。
+- 夹具说明见 [tests/fixtures/README.md](https://github.com/penyaku/penyaku/blob/main/tests/fixtures/README.md)（所有证书/口令均为 TEST ONLY）。
 - 依赖许可审计由 `tests/test_dependency_licenses.py` 守护；依赖规则（domain 只 import 标准库等）由 `tests/domain/test_architecture_rules.py` 守护。两份 README 由 `tests/gateway/cli/test_readme_consistency.py` 与真实 CLI 核对。
 
 ## 依赖许可表
@@ -700,6 +700,6 @@ make build
 | fonttools | 4.x | MIT | 字体 cmap 字形覆盖检查 |
 | pypdfium2 | 5.x | Apache-2.0 OR BSD-3-Clause（内置 PDFium：BSD-3-Clause） | `preview` 的页面渲染 |
 
-传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为宽松许可（MIT、Apache-2.0、BSD-3-Clause、PSF-2.0、MIT-0）；pypdfium2 没有自己的依赖，其 glibc Linux、macOS、Windows 的 wheel 只内置 PDFium 一个二进制，musl Linux 的 wheel 另外随附 GCC 运行时库（GPL-3.0 附带 GCC Runtime Library Exception，即 GCC 编译程序的通用条款），见 [ADR 0008](docs/adr/0008-pdf-page-rendering.md)；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
+传递依赖（asn1crypto、cryptography、lxml、aiohttp 等）全部为宽松许可（MIT、Apache-2.0、BSD-3-Clause、PSF-2.0、MIT-0）；pypdfium2 没有自己的依赖，其 glibc Linux、macOS、Windows 的 wheel 只内置 PDFium 一个二进制，musl Linux 的 wheel 另外随附 GCC 运行时库（GPL-3.0 附带 GCC Runtime Library Exception，即 GCC 编译程序的通用条款），见 [ADR 0008](https://github.com/penyaku/penyaku/blob/main/docs/adr/0008-pdf-page-rendering.md)；**唯一非宽松许可项是 `certifi`（MPL-2.0）**：`pyhanko-certvalidator` 的强制传递依赖，未修改的根证书包，文件级弱 copyleft，不传染本项目代码。本交付保留 PyHanko 并登记该例外，owner 已确认接受（2026-12-20）；若日后不再接受，只能更换签名库（或维护去掉 certifi 的分支）（见 [THIRD_PARTY_LICENSES.md](https://github.com/penyaku/penyaku/blob/main/THIRD_PARTY_LICENSES.md)「已知例外」与「附录 A」的许可证全文）。完整审计表（运行时 + 开发期 + 字体）也在该文件。
 
 **LibreOffice 是外部进程，不是依赖。** `convert` 通过子进程调用用户机器上已安装的 LibreOffice 可执行文件：既不随 Penyaku 分发，也不链接进 Penyaku，因此 LibreOffice 自身的 MPL-2.0 许可不对本项目产生义务。owner 已确认对以子进程调用 LibreOffice 无异议（2026-12-20）。

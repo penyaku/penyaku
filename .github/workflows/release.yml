@@ -1,0 +1,52 @@
+name: release
+
+# Publishes penyaku to PyPI with trusted publishing. No token or secret is
+# stored anywhere: the release environment "pypi" must be registered as a
+# pending publisher on PyPI first (owner penyaku, repo penyaku, workflow
+# release.yml, environment pypi).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      skip-publish:
+        description: "dry run: build and check the artifacts, do not publish"
+        required: false
+        default: "true"
+        type: boolean
+
+permissions:
+  id-token: write # PyPI trusted publishing
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Check the artifacts with twine
+        run: uvx twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    # workflow_dispatch defaults to a dry run (skip-publish: true);
+    # a tag push always publishes.
+    if: ${{ github.event_name == 'push' || inputs.skip-publish != true }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
