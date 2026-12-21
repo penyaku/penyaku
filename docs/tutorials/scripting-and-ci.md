@@ -20,11 +20,11 @@ The same table every `--help` prints:
 |---|---|---|
 | 0 | success | — |
 | 1 | unexpected internal error | INTERNAL_ERROR |
-| 2 | usage error (bad option combination, unsupported format, page or placement out of range, output conflicts, invalid scale or timeout, artwork option errors) | `USAGE_ERROR`, `UNSUPPORTED_FORMAT`, `INVALID_TIMEOUT`, `PAGE_OUT_OF_RANGE`, `PLACEMENT_OUT_OF_BOUNDS`, `OUTPUT_EQUALS_INPUT`, `INVALID_SCALE`, `UNKNOWN_STYLE`, `EMPTY_TEXT`, `TEXT_TOO_LONG`, `MISSING_GLYPH`, `UNSUPPORTED_CHARACTER` |
+| 2 | usage error (bad option combination, unsupported format, page or placement out of range, output conflicts, invalid scale or timeout, artwork option errors) | `USAGE_ERROR`, `UNSUPPORTED_FORMAT`, `INVALID_TIMEOUT`, `INVALID_SCALE`, `INVALID_SIGNATURE_REQUEST`, `INVALID_PLACEMENT`, `PAGE_OUT_OF_RANGE`, `PLACEMENT_OUT_OF_BOUNDS`, `OUTPUT_EQUALS_INPUT`, `UNKNOWN_STYLE`, `EMPTY_TEXT`, `TEXT_TOO_LONG`, `MISSING_GLYPH`, `UNSUPPORTED_CHARACTER` |
 | 3 | input missing or unreadable (document, image, certificate, key, password file) or output unwritable | `INPUT_NOT_FOUND`, `INPUT_UNREADABLE`, `OUTPUT_UNWRITABLE` |
 | 4 | conversion failed | `CONVERSION_ENGINE_NOT_FOUND`, `CONVERSION_TIMEOUT`, `CONVERSION_FAILED` |
-| 5 | signing or preview failed | `INVALID_SIGNATURE_REQUEST`, `INVALID_PLACEMENT`, `ENCRYPTED_PDF_UNSUPPORTED`, `INVALID_PDF`, `INVALID_IMAGE`, `PASSPHRASE_MISSING`, `CREDENTIALS_ERROR`, `SIGNING_FAILED`, `INVALID_SCALE`, `INVALID_TIMEOUT`, `PREVIEW_FAILED`, `PREVIEW_TIMEOUT` |
-| 130 | interrupted (Ctrl-C, or Cancel on the preview page) | — |
+| 5 | signing or preview failed | `ENCRYPTED_PDF_UNSUPPORTED`, `INVALID_PDF`, `INVALID_IMAGE`, `PASSPHRASE_MISSING`, `CREDENTIALS_ERROR`, `SIGNING_FAILED`, `PREVIEW_FAILED`, `PREVIEW_TIMEOUT` |
+| 130 | interrupted (Ctrl-C, or Cancel on the preview page) | `PREVIEW_CANCELLED` |
 
 (The table above describes the CLI's exit statuses; the exact stable code for a given failure is authoritative in the `--json` error document, shown next.)
 
