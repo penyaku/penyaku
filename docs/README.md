@@ -1,6 +1,6 @@
 # Penyaku documentation
 
-Start here if you are new; everything below is written against `main` (v0.4.0).
+Start here if you are new; everything below is written against `main` (v0.4.1).
 
 ## Tutorials (read in this order)
 

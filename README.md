@@ -197,7 +197,7 @@ Every subsection first shows the complete `--help` output of the command, captur
 
 ```console
 $ penyaku --version
-penyaku 0.4.0
+penyaku 0.4.1
 ```
 
 ```console
