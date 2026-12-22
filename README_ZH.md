@@ -2,8 +2,6 @@
 
 [English](https://github.com/penyaku/penyaku/blob/main/README.md) | 简体中文
 
-> 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
-
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) [![PyPI](https://img.shields.io/pypi/v/penyaku)](https://pypi.org/project/penyaku/)
 
 文档与落地页：https://www.penyaku.com/
@@ -842,6 +840,8 @@ JSON 失败对象的 `category` 即第三列：`usage` / `input` / `conversion` 
 - 设计：[docs/architecture.md](https://github.com/penyaku/penyaku/blob/main/docs/architecture.md) 与[决策记录](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md)（索引：[docs/README.md](https://github.com/penyaku/penyaku/blob/main/docs/README.md)）。
 
 ## 开发与测试
+
+> 两份 README 一起维护：命令面（选项、帮助文本、输出、退出码）有变化时，同时修改 `README.md` 与 `README_ZH.md`。`tests/gateway/cli/test_readme_consistency.py` 会把这里记录的命令输出与真实 CLI 逐字核对。
 
 ```sh
 make verify

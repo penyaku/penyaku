@@ -1,9 +1,9 @@
 name: release
 
-# Publishes penyaku to PyPI with trusted publishing. No token or secret is
-# stored anywhere: the release environment "pypi" must be registered as a
-# pending publisher on PyPI first (owner penyaku, repo penyaku, workflow
-# release.yml, environment pypi).
+# Publishes penyaku to PyPI with trusted publishing and creates the GitHub
+# Release for a v* tag. No token or secret is stored anywhere: the release
+# environment "pypi" must be registered as a pending publisher on PyPI first
+# (owner penyaku, repo penyaku, workflow release.yml, environment pypi).
 
 on:
   push:
@@ -19,7 +19,7 @@ on:
 
 permissions:
   id-token: write # PyPI trusted publishing
-  contents: read
+  contents: write # create the GitHub Release for a v* tag
 
 jobs:
   build:
@@ -35,6 +35,25 @@ jobs:
         with:
           name: dist
           path: dist/
+
+  release:
+    # Only a v* tag push creates the GitHub Release; a workflow_dispatch dry
+    # run never does.
+    if: ${{ github.event_name == 'push' }}
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create the GitHub Release with the artifacts attached
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.whl
 
   publish:
     # workflow_dispatch defaults to a dry run (skip-publish: true);

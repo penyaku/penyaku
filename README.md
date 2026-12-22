@@ -2,8 +2,6 @@
 
 English | [简体中文](https://github.com/penyaku/penyaku/blob/main/README_ZH.md)
 
-> Keep both READMEs in step: whenever the command surface changes (options, help text, output, exit codes), update `README.md` and `README_ZH.md` together. `tests/gateway/cli/test_readme_consistency.py` compares the command output documented here with the real CLI.
-
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/penyaku/penyaku/blob/main/LICENSE) ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg) [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-5C2D91.svg)](https://modelcontextprotocol.io) [![PyPI](https://img.shields.io/pypi/v/penyaku)](https://pypi.org/project/penyaku/)
 
 Docs & landing page: https://www.penyaku.com/
@@ -842,6 +840,8 @@ The `category` of a JSON failure is the third column: `usage`, `input`, `convers
 - Design: [docs/architecture.md](https://github.com/penyaku/penyaku/blob/main/docs/architecture.md) and the [decision records](https://github.com/penyaku/penyaku/blob/main/docs/adr/0010-mcp-server.md) (index: [docs/README.md](https://github.com/penyaku/penyaku/blob/main/docs/README.md)).
 
 ## Development and testing
+
+> Keep both READMEs in step: whenever the command surface changes (options, help text, output, exit codes), update `README.md` and `README_ZH.md` together. `tests/gateway/cli/test_readme_consistency.py` compares the command output documented here with the real CLI.
 
 ```sh
 make verify
