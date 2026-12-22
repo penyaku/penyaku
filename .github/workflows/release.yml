@@ -27,6 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: Require a CHANGELOG section for the tagged version
+        # A tag without a matching '## [X.Y.Z] - YYYY-MM-DD' section fails the
+        # build, before anything is published; a workflow_dispatch dry run has
+        # no tag and skips this gate.
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! grep -q "^## \[${VERSION}\] - " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [${VERSION}] - YYYY-MM-DD' section for tag ${GITHUB_REF_NAME}. Add one before releasing."
+            exit 1
+          fi
       - name: Build sdist and wheel
         run: uv build
       - name: Check the artifacts with twine
@@ -47,9 +58,27 @@ jobs:
         with:
           name: dist
           path: dist/
+      - uses: actions/checkout@v4
+      - name: Extract the CHANGELOG section for the tag
+        # The handwritten section becomes the release body; the section must
+        # exist (the build job's gate already failed otherwise).
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v pat="^## \\[${VERSION}\\] - " '
+            $0 ~ pat { found = 1 }
+            found && printed && /^## \[/ { exit }
+            found { print; printed = 1 }
+          ' CHANGELOG.md | sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}' > release-notes.md
+          test -s release-notes.md
       - name: Create the GitHub Release with the artifacts attached
+        # generate_release_notes stays on: softprops/action-gh-release v2
+        # appends the auto-generated notes after body_path's handwritten
+        # section (src/github.ts: body = `${body}\n\n${releaseNotes.data.body}`),
+        # so the changelog paragraph leads and the "What's Changed" list of
+        # commits/PRs follows it.
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             dist/*.tar.gz
