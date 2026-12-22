@@ -216,6 +216,8 @@ def test_links_that_break_on_the_pypi_page_are_absolute_github_urls() -> None:
 
 def test_readmes_link_to_each_other_and_ask_for_joint_maintenance() -> None:
     for readme in READMES:
-        head = readme.read_text(encoding="utf-8").splitlines()[:5]
-        assert LANGUAGE_SWITCH[readme] in head, readme.name
-        assert any(MAINTENANCE_NOTE[readme] in line for line in head), readme.name
+        text = readme.read_text(encoding="utf-8")
+        assert LANGUAGE_SWITCH[readme] in text.splitlines()[:5], readme.name
+        # the joint-maintenance note lives in the development section, not the first screen
+        head = text.split("## Development and testing" if readme.name == "README.md" else "## 开发与测试")[1]
+        assert any(MAINTENANCE_NOTE[readme] in line for line in head.splitlines()[:6]), readme.name
