@@ -16,9 +16,37 @@
 - **人签在环。** AI Agent 无法自行完成一次可见签署：`preview` 先渲染给定落点的合成图，人在图上批准之前 MCP server 拒绝可见落点，`sign` 随后必须带上为这次预览铸造的一次性确认 token（人签门禁）。
 - **确定性。** `--json` 每次运行只输出一个稳定的 JSON 对象（成功与失败皆然），退出码与错误码稳定，`generate` 对同一 `--seed` 逐字节复现同样的 PNG。
 
-## 快速开始
+## 安装与升级
 
-从 PyPI 安装——`uvx penyaku --version` 免安装直接运行，`pip install penyaku` 把 `penyaku` 放进 `PATH`（源码检出见下文「开发与测试」）：
+前提：Python 3.12 或更新——用 uv 则连 Python 都不用装（uv 会自动拉取）。
+
+**方式 A——uvx（推荐：零安装，永远最新）。** 先装 uv：macOS/Linux `curl -LsS https://astral.sh/uv/install.sh | sh`，Windows `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`。然后运行：
+
+```sh
+uvx penyaku --version        # penyaku 0.4.1
+```
+
+升级无需操作——uvx 总是运行最新版。要固定版本复现：`uvx --from penyaku==0.4.1 penyaku <verb>`。如果刚发布几分钟、uv 索引缓存还停在旧版，强制刷新：`uvx --refresh-package penyaku <verb>`。
+
+**方式 B——uv tool（常驻 `penyaku` 命令）。** `uv tool install penyaku`——不要带 `==` pin：带 pin 的安装会拒绝 `uv tool upgrade`，提示改用 `uv tool install penyaku@latest` 重装。升级：`uv tool upgrade penyaku`。
+
+**方式 C——pip / venv（已有 Python 3.12+）。**
+
+```sh
+python3 -m venv ~/.venvs/penyaku && ~/.venvs/penyaku/bin/pip install penyaku
+```
+
+升级速查表：
+
+| 安装方式 | 升级命令 |
+| --- | --- |
+| uvx | 无需操作（总是最新）；缓存滞后加 `--refresh-package penyaku` |
+| uv tool | `uv tool upgrade penyaku`（安装时勿带 pin） |
+| pip | `pip install -U penyaku` |
+
+只有 `convert`（Office → PDF）需要 LibreOffice；报 `CONVERSION_ENGINE_NOT_FOUND` 时装 LibreOffice，或用 `--soffice PATH` / `PENYAKU_SOFFICE` 指路。
+
+## 快速开始
 
 ```sh
 uvx penyaku --version

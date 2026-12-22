@@ -16,9 +16,37 @@ Docs & landing page: https://www.penyaku.com/
 - **Human-in-the-loop.** An AI agent cannot push a visible signature through on its own: `preview` renders a composite picture of the exact placement, the MCP server refuses a visible placement until a person has approved that picture, and `sign` then repeats it with the one-time confirmation token (the human-approval gate).
 - **Deterministic.** `--json` prints exactly one stable JSON object per run — success or failure — exit codes and error codes are stable, and `generate` reproduces byte-identical PNG files for the same `--seed`.
 
-## Quickstart
+## Install and upgrade
 
-Install from PyPI — `uvx penyaku --version` runs it without installing, `pip install penyaku` puts `penyaku` on your `PATH`:
+Prerequisite: Python 3.12 or newer — unless you use uv, which fetches its own Python.
+
+**Option A — uvx (recommended: nothing installed, always current).** Install uv once: macOS/Linux `curl -LsS https://astral.sh/uv/install.sh | sh`, Windows `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`. Then run:
+
+```sh
+uvx penyaku --version        # penyaku 0.4.1
+```
+
+Upgrading is a no-op — uvx always runs the newest release. To pin an exact version for reproducibility: `uvx --from penyaku==0.4.1 penyaku <verb>`. If a release was published minutes ago and the uv index cache still serves the old one, force a refresh: `uvx --refresh-package penyaku <verb>`.
+
+**Option B — uv tool (a persistent `penyaku` command).** `uv tool install penyaku` — without a `==` pin: a pinned installation refuses `uv tool upgrade` and tells you to reinstall with `uv tool install penyaku@latest`. Upgrade: `uv tool upgrade penyaku`.
+
+**Option C — pip / venv (you already have Python 3.12+).**
+
+```sh
+python3 -m venv ~/.venvs/penyaku && ~/.venvs/penyaku/bin/pip install penyaku
+```
+
+Upgrade cheat sheet:
+
+| how you installed | upgrade with |
+| --- | --- |
+| uvx | nothing (always newest); stale cache: add `--refresh-package penyaku` |
+| uv tool | `uv tool upgrade penyaku` (install without a pin) |
+| pip | `pip install -U penyaku` |
+
+Only `convert` (Office → PDF) needs LibreOffice; on `CONVERSION_ENGINE_NOT_FOUND` install it or point at it with `--soffice PATH` / `PENYAKU_SOFFICE`.
+
+## Quickstart
 
 ```sh
 uvx penyaku --version
