@@ -8,6 +8,8 @@
 
 **Penyaku 是 local-first 的电子签名 CLI，也是面向 AI Agent 的 MCP server。** 用图片或证书签署 PDF（含 PAdES 子过滤选项），签署前精确预览签名落点，Office 转 PDF，生成艺术签名图。全部离线运行在自己机器上，GUI / 服务只需把 `penyaku` 当黑盒子进程调用。
 
+![Penyaku 演示：生成签名图，预览落点，签署 PDF](https://github.com/penyaku/penyaku/blob/main/docs/demo.gif)
+
 ## 为什么选 Penyaku
 
 - **本地优先，离线运行。** 文档与签名图不出本机：无账号、无常驻服务、无网络请求。`preview --ui` 的页面只由 `127.0.0.1` 提供、不从外部加载任何东西；唯一的外部程序 LibreOffice 也只在本机为 `convert` 运行。

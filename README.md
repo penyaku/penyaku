@@ -8,6 +8,8 @@ Docs & landing page: https://www.penyaku.com/
 
 **Penyaku is a local-first e-signature CLI and an MCP server for AI agents.** Sign PDFs with a picture or a certificate — the PAdES subfilter included — preview exactly where a signature will land before you commit, convert Office documents to PDF, and generate artistic signature pictures. Everything runs offline on your own machine, and a GUI or a service only has to run `penyaku` as a black-box process.
 
+![Penyaku demo: generate a signature, preview where it lands, sign the PDF](https://github.com/penyaku/penyaku/blob/main/docs/demo.gif)
+
 ## Why Penyaku
 
 - **Local-first, offline.** Documents and signature pictures never leave the machine: no account, no daemon, no network requests. The `preview --ui` page is served from `127.0.0.1` and loads nothing from outside; the only external program, LibreOffice, runs locally for `convert`.
