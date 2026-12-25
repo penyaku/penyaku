@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an improvement or a new capability
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem-to-solve
+    attributes:
+      label: Problem to solve
+      description: What are you trying to do, and where does penyaku fall short today? A concrete workflow beats a feature name.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-behavior
+    attributes:
+      label: Proposed behavior
+      description: Command shape, JSON output, or MCP tool call you would expect.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other tools or workarounds, and why they don't fit.
+  - type: checkboxes
+    id: scope-check
+    attributes:
+      label: Scope check
+      options:
+        - label: This fits penyaku's scope — a local, scriptable signing tool (not a hosted multi-party e-sign platform)

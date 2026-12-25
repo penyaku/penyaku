@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a problem with penyaku
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug. Please fill in the details below —
+        the version and the exact command are the two things that make bugs reproducible.
+  - type: input
+    id: penyaku-version
+    attributes:
+      label: penyaku version
+      description: Output of `penyaku --version`
+      placeholder: "penyaku 0.4.1"
+    validations:
+      required: true
+  - type: input
+    id: os-and-python
+    attributes:
+      label: OS and Python
+      placeholder: "e.g. Ubuntu 24.04, Python 3.12.3"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      description: The full command you ran, including flags. Redact real paths/names, keep the structure.
+      placeholder: "penyaku sign contract.pdf --pkcs12 me.p12 --password-file pass.txt --pades --image sig.png --page 1 --x 72 --y 72 --width 150 --height 50 --json"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The JSON error output if there is one (`--json` makes this precise), or the unexpected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: what-you-expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: checkboxes
+    id: sanity-checks
+    attributes:
+      label: Sanity checks
+      options:
+        - label: The input PDF opens in a normal viewer (not corrupted, not encrypted)
+        - label: The certificate/key pair works in another tool (or the demo key from the README works)
+        - label: With `--json`, the `error.code` is included below
